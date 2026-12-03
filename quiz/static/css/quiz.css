@@ -1,5 +1,6 @@
 /* Christmas quiz. Colours are variables so the palette can be changed in one place. */
 :root {
+  color-scheme: light;      /* a work tool with a fixed light palette, whatever the device's setting */
   --accent: #d1004f;        /* magenta-red: buttons, highlights */
   --accent-dark: #a3003d;
   --plum: #3a0f33;          /* header, display background */
