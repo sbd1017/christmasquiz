@@ -153,8 +153,11 @@ clearing them. Exports never contain PINs.
 
 ## Updating and rollback
 
+The Pi has a plain checkout in `~/christmasquiz` that the Mac pushes to (it has no GitHub login):
+
 ```bash
-cd ~/christmasquiz && git pull && sudo deploy/install.sh --activate
+git push origin main && git push pi main        # remote "pi" = pi5:christmasquiz
+ssh pi5 'cd ~/christmasquiz && sudo deploy/install.sh --activate'
 ```
 
 Restarting keeps all state: rounds, answers, marks and sessions are in the database, and open pages
