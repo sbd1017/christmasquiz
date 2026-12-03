@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block main %}
+{% if settings.event_enabled != "1" %}
+<p class="notice">{{ settings.closed_text }}</p>
+{% else %}
+<form class="login" id="login-form" data-kind="team" data-slug="{{ team.slug }}">
+  <h1>{{ team.name }}</h1>
+  <label for="pin">Enter team PIN</label>
+  <input id="pin" name="pin" type="password" inputmode="numeric" autocomplete="off" maxlength="8" required autofocus>
+  <p class="form-error" id="login-error" role="alert" hidden></p>
+  <button type="submit" class="button primary">Sign in</button>
+  <p><a href="{{ base }}">Choose a different team</a></p>
+</form>
+{% endif %}
+{% endblock %}
+{% block scripts %}<script type="module" src="{{ base }}/static/js/login.js?v={{ v }}"></script>{% endblock %}

@@ -1,0 +1,87 @@
+// Full-screen scoreboard. Shows published results only.
+import { Live, api, debounce, el, pts } from './common.js';
+
+const app = document.getElementById('display-app');
+let shownSnapshot = null;
+let lastOrder = null;   // team names in the order last shown, for the reorder transition
+
+function movement(m) {
+  if (m === null || m === undefined) return el('td', { class: 'move' }, '');
+  if (m > 0) return el('td', { class: 'move up' }, `▲ ${m}`);
+  if (m < 0) return el('td', { class: 'move down' }, `▼ ${-m}`);
+  return el('td', { class: 'move' }, '–');
+}
+
+function board(data, heading) {
+  const rows = data.leaderboard.map((row, i) => el('tr', { class: i === 0 ? 'first' : '', 'data-name': row.name },
+    el('td', { class: 'rank' }, row.rank),
+    el('td', {}, row.name),
+    el('td', { class: 'num' }, row.round_points === null ? '' : pts(row.round_points)),
+    el('td', { class: 'num' }, el('strong', {}, pts(row.total))),
+    movement(row.movement)));
+  return [
+    el('h2', {}, heading),
+    el('table', { class: 'board' },
+      el('thead', {}, el('tr', {}, el('th', {}, 'Rank'), el('th', {}, 'Team'),
+        el('th', { class: 'num' }, data.snapshot.counts_in_total ? data.snapshot.round_title : ''),
+        el('th', { class: 'num' }, 'Total'), el('th', {}, 'Move'))),
+      el('tbody', {}, ...rows)),
+  ];
+}
+
+// Rows start where they were on the previous leaderboard and slide to their new places.
+function animateFrom(previousOrder) {
+  const rows = [...app.querySelectorAll('.board tbody tr')];
+  if (!previousOrder || !rows.length || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const height = rows[0].getBoundingClientRect().height;
+  for (const [i, row] of rows.entries()) {
+    const before = previousOrder.indexOf(row.dataset.name);
+    if (before === -1 || before === i) continue;
+    row.style.transition = 'none';
+    row.style.transform = `translateY(${(before - i) * height}px)`;
+  }
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    for (const row of rows) { row.style.transition = ''; row.style.transform = ''; }
+  }));
+}
+
+function render(data) {
+  const title = el('h1', { class: 'display-title' }, data.title);
+  const nodes = [title];
+  if (data.mode === 'waiting') {
+    nodes.push(el('p', { class: 'display-message' }, data.waiting_text));
+  } else if (data.mode === 'in_progress') {
+    nodes.push(el('p', { class: 'display-message' }, `${data.open_rounds.join(' and ')}: round in progress`));
+  } else if (data.mode === 'checking') {
+    nodes.push(el('p', { class: 'display-message' }, 'Scores are being checked'),
+      el('p', { class: 'display-sub' }, data.checking_rounds.join(', ')));
+  } else if (data.mode === 'final') {
+    nodes.push(...board(data, 'Final standings'));
+  } else {
+    nodes.push(...board(data, `Standings after ${data.snapshot.round_title}`));
+  }
+  const isBoard = data.mode === 'final' || data.mode === 'leaderboard';
+  const changed = data.snapshot && data.snapshot.id !== shownSnapshot;
+  app.replaceChildren(...nodes);
+  if (isBoard) {
+    // Only a newly published leaderboard moves; a plain refresh shows it still.
+    if (changed && lastOrder) animateFrom(lastOrder);
+    shownSnapshot = data.snapshot.id;
+    lastOrder = data.leaderboard.map(r => r.name);
+  }
+}
+
+async function load() {
+  try {
+    const data = await api('/api/display/state');
+    render(data);
+    return data;
+  } catch (err) {
+    if (err.status === 401) location.reload();
+    return null;
+  }
+}
+
+const refresh = debounce(load, 300);
+const first = await load();
+if (first) new Live({ role: 'display', onEvents: refresh, onReset: refresh }).start(first.live);

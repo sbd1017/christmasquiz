@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<meta name="quiz-base" content="{{ base }}">
+{% if csrf %}<meta name="csrf-token" content="{{ csrf }}">{% endif %}
+<title>{% block title %}{{ title }}{% endblock %}</title>
+<link rel="stylesheet" href="{{ base }}/static/css/quiz.css?v={{ v }}">
+{% block head %}{% endblock %}
+</head>
+<body class="page-{{ page|default('plain') }}">
+{% block body %}
+<header class="topbar">
+  <div class="topbar-inner">
+    <a class="brand" href="{{ base }}">{{ title }}</a>
+    {% block topbar %}{% endblock %}
+  </div>
+</header>
+<main class="wrap">
+{% block main %}{% endblock %}
+</main>
+{% endblock %}
+{% block scripts %}{% endblock %}
+</body>
+</html>

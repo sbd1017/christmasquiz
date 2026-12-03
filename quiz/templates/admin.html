@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block title %}Teams and content – {{ title }}{% endblock %}
+{% block topbar %}
+<nav class="topnav" aria-label="Host pages">
+  <a href="{{ base }}/host">Host</a>
+  <a href="{{ base }}/admin" aria-current="page">Teams and content</a>
+  <a href="{{ base }}/scorer">Scoring</a>
+</nav>
+<button type="button" class="button small ghost" id="logout" data-role="host">Sign out</button>
+{% endblock %}
+{% block main %}
+<div id="admin-app"><p class="muted">Loading…</p></div>
+<dialog id="confirm-dialog" aria-labelledby="confirm-title">
+  <form method="dialog" id="confirm-form">
+    <h2 id="confirm-title"></h2>
+    <div id="confirm-body"></div>
+    <p class="form-error" id="confirm-error" role="alert" hidden></p>
+    <div class="actions">
+      <button type="button" class="button ghost" id="confirm-cancel">Cancel</button>
+      <button type="submit" class="button danger" id="confirm-ok">Confirm</button>
+    </div>
+  </form>
+</dialog>
+{% endblock %}
+{% block scripts %}<script type="module" src="{{ base }}/static/js/admin.js?v={{ v }}"></script>{% endblock %}

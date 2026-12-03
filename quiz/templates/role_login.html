@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block main %}
+<form class="login" id="login-form" data-kind="role" data-role="{{ role }}">
+  <h1>{{ heading }}</h1>
+  <label for="password">{% if role == "display" %}Display code{% else %}Password{% endif %}</label>
+  <input id="password" name="password" type="password" autocomplete="current-password" maxlength="200" required autofocus>
+  <p class="form-error" id="login-error" role="alert" hidden></p>
+  <button type="submit" class="button primary">Sign in</button>
+</form>
+{% endblock %}
+{% block scripts %}<script type="module" src="{{ base }}/static/js/login.js?v={{ v }}"></script>{% endblock %}

@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% block main %}
+{% if enabled and teams %}
+<h1>Choose your team</h1>
+<ul class="team-list">
+  {% for t in teams %}
+  <li><a class="team-button" href="{{ base }}/team/{{ t.slug }}">{{ t.name }}</a></li>
+  {% endfor %}
+</ul>
+{% else %}
+<p class="notice">{{ settings.closed_text }}</p>
+{% endif %}
+{% endblock %}

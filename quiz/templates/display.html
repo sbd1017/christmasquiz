@@ -1,0 +1,8 @@
+{% extends "base.html" %}
+{% block body %}
+<main class="display" id="display-app" aria-live="polite">
+  <h1 class="display-title">{{ title }}</h1>
+</main>
+<span class="display-conn" id="connection" data-state="connecting"></span>
+{% endblock %}
+{% block scripts %}<script type="module" src="{{ base }}/static/js/display.js?v={{ v }}"></script>{% endblock %}

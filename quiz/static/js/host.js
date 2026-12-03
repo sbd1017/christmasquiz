@@ -1,0 +1,283 @@
+// Host dashboard: event switch, round lifecycle, progress, emergency reopening, data.
+import { Live, api, base, confirmDialog, debounce, el, post, pts, time, toast, wireLogout } from './common.js';
+
+const app = document.getElementById('host-app');
+let state = null;
+let focusRound = null;   // round whose team progress is shown
+
+const STATE_TEXT = { WAITING: 'Waiting', OPEN: 'Open', LOCKED: 'Locked', SCORING: 'Scoring',
+  PUBLISHED: 'Published', FINISHED: 'Finished' };
+
+async function act(path, body, success) {
+  try {
+    const res = await post(path, body);
+    if (success) toast(typeof success === 'function' ? success(res) : success);
+    await load();
+    return res;
+  } catch (err) {
+    toast(err.message, true);
+    return null;
+  }
+}
+
+function teamName(id) {
+  const t = state.teams.find(x => x.id === id);
+  return t ? t.name : `Team ${id}`;
+}
+
+// ---- round actions ----
+
+async function lockRound(r) {
+  const ok = await confirmDialog({
+    title: `Lock “${r.title}”?`,
+    confirmText: 'Lock round',
+    build: body => { body.append(el('p', {}, 'Every team’s answers become read-only straight away. A database backup is made.')); },
+  });
+  if (ok) act(`/api/host/rounds/${r.id}/lock`, { confirm: true }, res => `Round locked. Backup: ${res.backup}`);
+}
+
+async function publishRound(r) {
+  const unmarked = r.teams.filter(t => !t.marked).map(t => teamName(t.team_id));
+  const again = r.state === 'PUBLISHED';
+  const result = await confirmDialog({
+    title: `${again ? 'Republish' : 'Publish'} scores for “${r.title}”?`,
+    confirmText: again ? 'Republish scores' : 'Publish scores',
+    build: body => {
+      body.append(el('p', {}, 'Teams will see their marks and the scoreboard will update.'));
+      if (!unmarked.length) return null;
+      const box = el('input', { type: 'checkbox', id: 'allow-unmarked' });
+      body.append(
+        el('p', { class: 'form-error' }, `Not completely marked: ${unmarked.join(', ')}`),
+        el('label', { class: 'check', for: 'allow-unmarked' }, box, 'Publish anyway with the marks given so far'));
+      return () => {
+        if (!box.checked) throw new Error('Tick the box to publish with unmarked teams, or finish marking first.');
+        return { allow_unmarked: true };
+      };
+    },
+  });
+  if (result) act(`/api/host/rounds/${r.id}/publish`, { confirm: true, ...result }, 'Scores published');
+}
+
+async function finishRound(r) {
+  const ok = await confirmDialog({
+    title: `Finish “${r.title}”?`, confirmText: 'Finish round', danger: false,
+    build: body => { body.append(el('p', {}, 'The round becomes a read-only record. Marks can no longer be changed.')); },
+  });
+  if (ok) act(`/api/host/rounds/${r.id}/finish`, { confirm: true }, 'Round finished');
+}
+
+async function reopenTeam(r, teamId) {
+  const published = r.state === 'PUBLISHED';
+  const result = await confirmDialog({
+    title: `Reopen “${r.title}” for ${teamName(teamId)}?`,
+    confirmText: 'Reopen for this team',
+    build: body => {
+      body.append(el('p', {}, 'Only this team will be able to change its answers. Use this for a genuine technical problem. ' +
+        'It is recorded in the audit log.'));
+      if (!published) return null;
+      const input = el('input', { type: 'text', id: 'override', autocomplete: 'off' });
+      body.append(el('p', { class: 'form-error' }, 'Scores for this round are already published.'),
+        el('label', { for: 'override' }, 'Type OVERRIDE to reopen anyway'), input);
+      return () => {
+        if (input.value.trim() !== 'OVERRIDE') throw new Error('Type OVERRIDE to continue.');
+        return { override: 'OVERRIDE' };
+      };
+    },
+  });
+  if (result) act(`/api/host/rounds/${r.id}/teams/${teamId}/reopen`, { confirm: true, ...result }, 'Reopened for that team only');
+}
+
+function roundActions(r) {
+  const b = (text, onclick, cls = 'button small') => el('button', { type: 'button', class: cls, onclick }, text);
+  const out = [];
+  if (r.state === 'WAITING') {
+    out.push(b('Open round', () => act(`/api/host/rounds/${r.id}/open`, {}, 'Round open'), 'button small primary'));
+  }
+  if (r.state === 'OPEN') out.push(b('Lock round', () => lockRound(r), 'button small danger'));
+  if (r.state === 'LOCKED') out.push(b('Start scoring', () => act(`/api/host/rounds/${r.id}/score`, {}, 'Scoring started')));
+  if (['LOCKED', 'SCORING'].includes(r.state)) out.push(b('Publish scores', () => publishRound(r), 'button small primary'));
+  if (r.state === 'PUBLISHED') {
+    out.push(b('Republish scores', () => publishRound(r)));
+    out.push(b('Finish round', () => finishRound(r)));
+  }
+  if (r.state !== 'WAITING') out.push(b('Progress', () => { focusRound = r.id; render(); }, 'button small ghost'));
+  return out;
+}
+
+// ---- rendering ----
+
+function eventPanel() {
+  const enabled = state.event_enabled;
+  return el('section', { class: 'panel' },
+    el('div', { class: 'panel-head' },
+      el('h2', {}, 'Event'),
+      el('span', { class: enabled ? 'pill' : 'pill', 'data-state': enabled ? 'idle' : 'error' },
+        enabled ? 'Event enabled: teams can sign in' : 'Event disabled: teams see “not currently open”')),
+    el('div', { class: 'actions' },
+      el('button', {
+        type: 'button', class: enabled ? 'button' : 'button primary',
+        onclick: () => act('/api/host/event', { enabled: !enabled }, enabled ? 'Event disabled' : 'Event enabled'),
+      }, enabled ? 'Disable event' : 'Enable event'),
+      el('button', {
+        type: 'button', class: 'button',
+        onclick: () => act('/api/host/display', { final: !state.display_final },
+          state.display_final ? 'Display shows round standings' : 'Display shows final standings'),
+      }, state.display_final ? 'Display: back to round standings' : 'Display: show final standings'),
+      el('a', { class: 'button ghost', href: `${base}/display`, target: '_blank', rel: 'noopener' }, 'Open display')),
+    el('p', { class: 'muted small' }, `Question text is ${state.show_question_text ? 'shown to' : 'hidden from'} teams ` +
+      '(change it under Teams and content).'));
+}
+
+function roundsPanel() {
+  const rows = state.rounds.map(r => {
+    const active = r.teams.length;
+    const answered = r.teams.filter(t => t.answered > 0).length;
+    const marked = r.teams.filter(t => t.marked).length;
+    const reopened = r.teams.filter(t => t.reopened).map(t => teamName(t.team_id));
+    return el('tr', {},
+      el('td', {}, el('strong', {}, r.title), r.enabled ? '' : el('span', { class: 'muted' }, ' (disabled)'),
+        el('div', { class: 'muted small' }, `${r.questions} question${r.questions === 1 ? '' : 's'} · ${r.counts_in_total ? `${pts(r.points)} points` : 'not in total'}`)),
+      el('td', {}, el('span', { class: `state ${r.state}` }, STATE_TEXT[r.state]),
+        reopened.length ? el('div', { class: 'no small' }, `Reopened: ${reopened.join(', ')}`) : null),
+      el('td', { class: 'small' }, r.state === 'WAITING' ? '–' : `${answered}/${active} teams answered`,
+        r.state === 'WAITING' || r.state === 'OPEN' ? '' : el('div', {}, `${marked}/${active} marked`)),
+      el('td', {}, el('div', { class: 'actions tight' }, ...(r.enabled ? roundActions(r) : []))));
+  });
+  return el('section', { class: 'panel' },
+    el('h2', {}, 'Rounds'),
+    el('div', { class: 'table-wrap' }, el('table', {},
+      el('thead', {}, el('tr', {}, el('th', {}, 'Round'), el('th', {}, 'State'), el('th', {}, 'Progress'), el('th', {}, 'Actions'))),
+      el('tbody', {}, ...rows))));
+}
+
+function progressPanel() {
+  const candidates = state.rounds.filter(r => r.state !== 'WAITING');
+  if (!candidates.length) return null;
+  const open = candidates.find(r => r.state === 'OPEN');
+  let r = candidates.find(x => x.id === focusRound) || open || candidates[candidates.length - 1];
+  const select = el('select', { id: 'progress-round', onchange: () => { focusRound = Number(select.value); render(); } },
+    ...candidates.map(x => el('option', { value: x.id, selected: x.id === r.id }, x.title)));
+  const rows = r.teams.map(t => {
+    const team = state.teams.find(x => x.id === t.team_id);
+    let action = null;
+    if (t.reopened) {
+      action = el('button', { type: 'button', class: 'button small danger',
+        onclick: () => act(`/api/host/rounds/${r.id}/teams/${t.team_id}/relock`, {}, 'Locked again for that team') },
+      'Lock again');
+    } else if (['LOCKED', 'SCORING', 'PUBLISHED'].includes(r.state)) {
+      action = el('button', { type: 'button', class: 'button small', onclick: () => reopenTeam(r, t.team_id) },
+        'Reopen for this team');
+    }
+    return el('tr', {},
+      el('td', {}, team ? team.name : t.team_id),
+      el('td', { class: 'num' }, team ? team.devices : 0),
+      el('td', { class: 'num' }, `${t.answered}/${r.fields}`),
+      el('td', {}, time(t.last_saved)),
+      el('td', {}, ['WAITING', 'OPEN'].includes(r.state) ? '–' : el('span', { class: t.marked ? 'yes' : 'no' }, t.marked ? 'Marked' : 'Not yet')),
+      el('td', {}, t.reopened ? el('span', { class: 'no' }, `Reopened ${time(t.reopened_at)}`) : ''),
+      el('td', {}, action));
+  });
+  return el('section', { class: 'panel' },
+    el('div', { class: 'panel-head' }, el('h2', {}, 'Team progress'),
+      el('label', { for: 'progress-round', class: 'small tight' }, 'Round'), select),
+    el('div', { class: 'table-wrap' }, el('table', {},
+      el('thead', {}, el('tr', {}, el('th', {}, 'Team'), el('th', { class: 'num' }, 'Devices'),
+        el('th', { class: 'num' }, 'Fields answered'), el('th', {}, 'Last saved'), el('th', {}, 'Marking'),
+        el('th', {}, 'Emergency'), el('th', {}, ''))),
+      el('tbody', {}, ...rows))),
+    el('p', { class: 'muted small' }, 'Answers themselves are on the Scoring page, never on the display.'));
+}
+
+function tiebreakPanel() {
+  const tb = state.tiebreak;
+  if (!tb) return null;
+  const round = state.rounds.find(r => r.id === tb.round_id);
+  if (!round || ['WAITING', 'OPEN'].includes(round.state)) return null;
+  return el('section', { class: 'panel' },
+    el('h2', {}, 'Tie-breaker'),
+    el('p', {}, `Correct figure: ${tb.correct}. Closest first.`),
+    el('div', { class: 'table-wrap' }, el('table', {},
+      el('thead', {}, el('tr', {}, el('th', {}, 'Team'), el('th', { class: 'num' }, 'Answer'), el('th', { class: 'num' }, 'Distance'))),
+      el('tbody', {}, ...tb.results.map(row => el('tr', {}, el('td', {}, row.name),
+        el('td', { class: 'num' }, row.answer ?? '–'), el('td', { class: 'num' }, row.distance === null ? 'No answer' : pts(row.distance))))))));
+}
+
+function leaderboardPanel() {
+  if (!state.leaderboard) return null;
+  return el('section', { class: 'panel' },
+    el('h2', {}, 'Published leaderboard'),
+    el('div', { class: 'table-wrap' }, el('table', {},
+      el('thead', {}, el('tr', {}, el('th', {}, 'Rank'), el('th', {}, 'Team'), el('th', { class: 'num' }, 'Last round'), el('th', { class: 'num' }, 'Total'))),
+      el('tbody', {}, ...state.leaderboard.map(row => el('tr', {}, el('td', {}, row.rank), el('td', {}, row.name),
+        el('td', { class: 'num' }, pts(row.round_points)), el('td', { class: 'num' }, pts(row.total))))))));
+}
+
+function dataPanel() {
+  return el('section', { class: 'panel' },
+    el('h2', {}, 'Data and backups'),
+    el('div', { class: 'actions' },
+      el('a', { class: 'button small', href: `${base}/api/admin/export.json` }, 'Export quiz JSON'),
+      el('a', { class: 'button small', href: `${base}/api/host/answers.csv` }, 'Answers CSV'),
+      el('a', { class: 'button small', href: `${base}/api/host/scores.csv` }, 'Scores CSV'),
+      el('a', { class: 'button small', href: `${base}/api/host/backup.sqlite3` }, 'Download database backup'),
+      el('button', { type: 'button', class: 'button small', onclick: () => act('/api/host/backups', {}, res => `Backup written: ${res.backup}`) },
+        'Back up now')),
+    state.backups.length ? el('details', { id: 'backups-list' }, el('summary', {}, 'Recent backups on the server'),
+      el('ul', { class: 'small' }, ...state.backups.map(name => el('li', {}, name)))) : null);
+}
+
+function resetPanel() {
+  return el('section', { class: 'panel' },
+    el('h2', {}, 'Reset'),
+    el('p', {}, 'Clears every answer, mark and published score and puts all rounds back to waiting. Teams, PINs and questions stay. A backup is made first.'),
+    el('button', { type: 'button', class: 'button danger', onclick: async () => {
+      const result = await confirmDialog({
+        title: 'Reset the whole quiz?', confirmText: 'Reset quiz',
+        build: body => {
+          const input = el('input', { type: 'text', id: 'reset-confirm', autocomplete: 'off' });
+          body.append(el('p', {}, 'This removes all answers and scores.'), el('label', { for: 'reset-confirm' }, 'Type RESET to confirm'), input);
+          return () => {
+            if (input.value.trim() !== 'RESET') throw new Error('Type RESET to continue.');
+            return { confirm: 'RESET' };
+          };
+        },
+      });
+      if (result) act('/api/host/reset', result, res => `Quiz reset. Backup: ${res.backup}`);
+    } }, 'Reset quiz…'));
+}
+
+function auditPanel() {
+  return el('section', { class: 'panel' },
+    el('details', { id: 'audit-log' }, el('summary', {}, el('strong', {}, 'Audit log'), ' (latest 40)'),
+      el('div', { class: 'table-wrap' }, el('table', {},
+        el('thead', {}, el('tr', {}, el('th', {}, 'Time'), el('th', {}, 'Who'), el('th', {}, 'Action'), el('th', {}, 'Team'), el('th', {}, 'Detail'))),
+        el('tbody', {}, ...state.audit.map(a => el('tr', {}, el('td', {}, time(a.at)), el('td', {}, a.actor), el('td', {}, a.action),
+          el('td', {}, a.team_id ? teamName(a.team_id) : ''), el('td', { class: 'small' }, a.detail))))))));
+}
+
+function render() {
+  const open = [...document.querySelectorAll('details[open]')].map(d => d.id);
+  const reopened = state.rounds.flatMap(r => r.teams.filter(t => t.reopened).map(t => `${teamName(t.team_id)} (${r.title})`));
+  app.replaceChildren(...[
+    reopened.length ? el('p', { class: 'notice', role: 'alert' }, `Emergency reopening in effect: ${reopened.join(', ')}`) : null,
+    eventPanel(), roundsPanel(), progressPanel(), tiebreakPanel(), leaderboardPanel(), dataPanel(), resetPanel(), auditPanel(),
+  ].filter(Boolean));
+  for (const id of open) { const d = document.getElementById(id); if (d) d.open = true; }
+}
+
+async function load() {
+  try {
+    state = await api('/api/host/state');
+    if (!document.querySelector('dialog[open]')) render();
+    return state;
+  } catch (err) {
+    if (err.status === 401) location.reload();
+    else toast(err.message, true);
+    return null;
+  }
+}
+
+const refresh = debounce(load, 600);
+wireLogout();
+const first = await load();
+if (first) new Live({ role: 'host', onEvents: refresh, onReset: refresh }).start(first.live);

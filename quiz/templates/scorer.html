@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block title %}Scoring – {{ title }}{% endblock %}
+{% block topbar %}
+{% if role == "host" %}
+<nav class="topnav" aria-label="Host pages">
+  <a href="{{ base }}/host">Host</a>
+  <a href="{{ base }}/admin">Teams and content</a>
+  <a href="{{ base }}/scorer" aria-current="page">Scoring</a>
+</nav>
+{% else %}<span class="team-name">Scoring</span>{% endif %}
+<span class="pill" id="connection" data-state="connecting">Connecting…</span>
+<button type="button" class="button small ghost" id="logout" data-role="{{ role }}">Sign out</button>
+{% endblock %}
+{% block main %}
+<div id="scorer-app"><p class="muted">Loading…</p></div>
+{% endblock %}
+{% block scripts %}<script type="module" src="{{ base }}/static/js/scorer.js?v={{ v }}"></script>{% endblock %}

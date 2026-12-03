@@ -1,0 +1,113 @@
+"""FastAPI application: everything lives under the base path (default /quiz)."""
+
+import asyncio
+import hashlib
+from contextlib import asynccontextmanager
+from pathlib import Path
+
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse, PlainTextResponse
+from fastapi.staticfiles import StaticFiles
+from fastapi.templating import Jinja2Templates
+from starlette.exceptions import HTTPException
+
+from . import db
+from .config import Settings, load_settings
+from .errors import QuizError
+from .live import Hub
+from .routes import admin, auth, display, host, live, pages, scorer, team
+from .security import LoginLimiter
+
+HERE = Path(__file__).resolve().parent
+MAX_BODY = 1_000_000   # bytes; the JSON import is the largest request
+
+# Pages and API are same-origin only. connect-src 'self' covers the WebSocket in current browsers.
+CSP = ("default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; "
+       "form-action 'self'; base-uri 'none'; frame-ancestors 'none'")
+SECURITY_HEADERS = {
+    "Content-Security-Policy": CSP,
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+    "Referrer-Policy": "same-origin",
+    "Permissions-Policy": "camera=(), microphone=(), geolocation=(), payment=(), usb=()",
+    "Cross-Origin-Opener-Policy": "same-origin",
+    "Cross-Origin-Resource-Policy": "same-origin",
+    "X-Robots-Tag": "noindex, nofollow",
+}
+
+
+def asset_version() -> str:
+    digest = hashlib.sha256()
+    for path in sorted((HERE / "static").rglob("*")):
+        if path.is_file():
+            digest.update(path.name.encode())
+            digest.update(path.read_bytes())
+    return digest.hexdigest()[:10]
+
+
+def create_app(settings: Settings = None) -> FastAPI:
+    settings = settings or load_settings()
+    db.migrate(settings.db_path)
+    hub = Hub()
+
+    @asynccontextmanager
+    async def lifespan(app):
+        hub.attach(asyncio.get_running_loop())
+
+        async def prune():
+            while True:
+                await asyncio.sleep(10)
+                hub.prune()
+
+        task = asyncio.create_task(prune())
+        yield
+        task.cancel()
+
+    app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+    app.state.settings = settings
+    app.state.hub = hub
+    app.state.limiter = LoginLimiter()
+    app.state.templates = Jinja2Templates(directory=HERE / "templates")
+    app.state.templates.env.globals.update(base=settings.base_path, v=asset_version())
+
+    base = settings.base_path
+    static_prefix = f"{base}/static/"
+
+    @app.middleware("http")
+    async def headers(request: Request, call_next):
+        length = request.headers.get("content-length")
+        if length and (not length.isdigit() or int(length) > MAX_BODY):
+            return PlainTextResponse("Request too large", status_code=413)
+        response = await call_next(request)
+        for name, value in SECURITY_HEADERS.items():
+            response.headers.setdefault(name, value)
+        if settings.cookie_secure:
+            response.headers.setdefault("Strict-Transport-Security", "max-age=31536000")
+        if request.url.path.startswith(static_prefix) and request.query_params.get("v"):
+            response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+        else:
+            # Live quiz state must never come from a cache.
+            response.headers["Cache-Control"] = "no-store"
+        return response
+
+    @app.exception_handler(QuizError)
+    async def quiz_error(request, exc: QuizError):
+        return JSONResponse({"error": str(exc)}, status_code=exc.status)
+
+    @app.exception_handler(HTTPException)
+    async def http_error(request, exc: HTTPException):
+        return JSONResponse({"error": exc.detail}, status_code=exc.status_code, headers=exc.headers)
+
+    @app.get(f"{base}/health")
+    def health():
+        conn = db.connect(settings.db_path)
+        try:
+            conn.execute("SELECT 1 FROM rounds LIMIT 1").fetchall()
+        finally:
+            conn.close()
+        return {"status": "ok"}
+
+    for module in (pages, auth, team, host, admin, scorer, display, live):
+        app.include_router(module.router, prefix=base)
+    app.mount(static_prefix.rstrip("/"), StaticFiles(directory=HERE / "static"), name="static")
+    return app
