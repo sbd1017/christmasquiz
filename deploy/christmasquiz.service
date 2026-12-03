@@ -1,0 +1,50 @@
+# Christmas quiz web app. Installed by deploy/install.sh; settings in /etc/christmasquiz/env.
+[Unit]
+Description=Christmas quiz (https://mubar.uk/quiz) on 127.0.0.1:8991
+After=network.target
+
+[Service]
+Type=simple
+User=christmasquiz
+Group=christmasquiz
+WorkingDirectory=/opt/christmasquiz
+EnvironmentFile=/etc/christmasquiz/env
+Environment=PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
+ExecStart=/opt/christmasquiz/venv/bin/python -m quiz
+Restart=always
+RestartSec=3
+TimeoutStopSec=15
+# Database and backups: /var/lib/christmasquiz (kept across restarts, deploys and reboots)
+StateDirectory=christmasquiz
+StateDirectoryMode=0700
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+ProtectClock=true
+ProtectHostname=true
+ProtectProc=invisible
+RestrictSUIDSGID=true
+RestrictNamespaces=true
+RestrictRealtime=true
+LockPersonality=true
+RemoveIPC=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+# Reached only through nginx on this machine; it talks to nothing else.
+IPAddressDeny=any
+IPAddressAllow=localhost
+CapabilityBoundingSet=
+AmbientCapabilities=
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+MemoryMax=300M
+TasksMax=64
+
+[Install]
+WantedBy=multi-user.target

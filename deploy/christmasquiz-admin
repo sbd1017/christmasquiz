@@ -1,0 +1,21 @@
+#!/bin/sh
+# Maintenance commands with the production settings, e.g.
+#   sudo christmasquiz-admin list-backups
+#   sudo christmasquiz-admin set-pin sample-team-a
+#   sudo christmasquiz-admin set-password host
+# Installed as /usr/local/sbin/christmasquiz-admin by deploy/install.sh.
+set -eu
+ENV=/etc/christmasquiz/env
+PY=/opt/christmasquiz/venv/bin/python
+[ "$(id -u)" = 0 ] || { echo "run with sudo" >&2; exit 1; }
+cd /opt/christmasquiz
+case "${1:-}" in
+  set-password|init-secrets)
+    # These edit /etc/christmasquiz/env, which only root may change.
+    exec "$PY" -m quiz.cli "$@" --env "$ENV" ;;
+esac
+set -a
+. "$ENV"
+set +a
+# Everything else touches the database, as the service's own user.
+exec runuser -u christmasquiz -- "$PY" -m quiz.cli "$@"
