@@ -1,0 +1,418 @@
+"""Round lifecycle, answers, marking and published snapshots. Callers own the transaction."""
+
+import json
+import math
+
+from . import db
+from .content import FACT_FICTION
+from .errors import Conflict, Forbidden, NotFound, QuizError
+from .ranking import leaderboard, tiebreak_distance
+
+MAX_ANSWER_LENGTH = 200
+# Rounds a scorer can mark in. PUBLISHED is allowed so a mistake can be corrected and republished.
+MARKABLE_STATES = ("LOCKED", "SCORING", "PUBLISHED")
+
+
+def audit(conn, actor, action, team_id=None, round_id=None, detail=""):
+    conn.execute("INSERT INTO audit (at, actor, action, team_id, round_id, detail) VALUES (?, ?, ?, ?, ?, ?)",
+                 (db.now(), actor, action, team_id, round_id, detail))
+
+
+def get_round(conn, round_id):
+    row = conn.execute("SELECT * FROM rounds WHERE id = ?", (round_id,)).fetchone()
+    if row is None:
+        raise NotFound("No such round")
+    return row
+
+
+def get_team(conn, team_id):
+    row = conn.execute("SELECT * FROM teams WHERE id = ?", (team_id,)).fetchone()
+    if row is None:
+        raise NotFound("No such team")
+    return row
+
+
+def active_teams(conn):
+    return conn.execute("SELECT * FROM teams WHERE active = 1 ORDER BY position").fetchall()
+
+
+def round_components(conn, round_id):
+    return conn.execute(
+        "SELECT c.*, q.type, q.id AS question_id, q.round_id FROM components c "
+        "JOIN questions q ON q.id = c.question_id WHERE q.round_id = ? ORDER BY q.position, c.position",
+        (round_id,)).fetchall()
+
+
+def team_round(conn, team_id, round_id):
+    row = conn.execute("SELECT * FROM team_rounds WHERE team_id = ? AND round_id = ?", (team_id, round_id)).fetchone()
+    return dict(row) if row else {"team_id": team_id, "round_id": round_id, "marked": 0, "marked_at": None,
+                                  "note": "", "reopened": 0, "reopened_at": None}
+
+
+def _upsert_team_round(conn, team_id, round_id, **fields):
+    conn.execute("INSERT OR IGNORE INTO team_rounds (team_id, round_id) VALUES (?, ?)", (team_id, round_id))
+    sets = ", ".join(f"{k} = ?" for k in fields)
+    conn.execute(f"UPDATE team_rounds SET {sets} WHERE team_id = ? AND round_id = ?",
+                 (*fields.values(), team_id, round_id))
+
+
+def team_can_edit(conn, team_id, rnd) -> bool:
+    if rnd["state"] == "OPEN":
+        return True
+    if rnd["state"] in MARKABLE_STATES:
+        return bool(team_round(conn, team_id, rnd["id"])["reopened"])
+    return False
+
+
+# ---- answers -----------------------------------------------------------------------------------
+
+def clean_answer(qtype, value):
+    if not isinstance(value, str):
+        raise QuizError("Answer must be text")
+    value = value.strip()
+    if len(value) > MAX_ANSWER_LENGTH:
+        raise QuizError(f"Answers are limited to {MAX_ANSWER_LENGTH} characters")
+    if qtype == "fact_fiction":
+        value = value.upper()
+        if value not in FACT_FICTION + ("",):
+            raise QuizError("Choose FACT or FICTION")
+    elif qtype == "tiebreaker" and value:
+        try:
+            number = float(value.replace(",", ""))
+        except ValueError:
+            raise QuizError("The tie-breaker answer must be a number") from None
+        if not math.isfinite(number):
+            raise QuizError("The tie-breaker answer must be a number")
+        value = value.replace(",", "")
+    return value
+
+
+def save_answer(conn, team_id, component_id, value) -> dict:
+    """The team comes from the session, never from the request, so a team can only write its own sheet."""
+    if db.get_settings(conn)["event_enabled"] != "1":
+        raise Forbidden("The quiz is not currently open")
+    comp = conn.execute("SELECT c.id, q.type, q.round_id FROM components c JOIN questions q ON q.id = c.question_id "
+                        "WHERE c.id = ?", (component_id,)).fetchone()
+    if comp is None:
+        raise NotFound("No such answer field")
+    rnd = get_round(conn, comp["round_id"])
+    if not rnd["enabled"] or rnd["state"] == "WAITING":
+        raise Conflict("This round isn't open")
+    if not team_can_edit(conn, team_id, rnd):
+        raise Conflict("The round is locked")
+    value = clean_answer(comp["type"], value)
+    saved_at = db.now()
+    if value == "":
+        conn.execute("DELETE FROM answers WHERE team_id = ? AND component_id = ?", (team_id, component_id))
+    else:
+        conn.execute("INSERT INTO answers (team_id, component_id, value, saved_at) VALUES (?, ?, ?, ?) "
+                     "ON CONFLICT(team_id, component_id) DO UPDATE SET value = excluded.value, "
+                     "saved_at = excluded.saved_at", (team_id, component_id, value, saved_at))
+    return {"component_id": component_id, "value": value, "saved_at": saved_at, "round_id": rnd["id"]}
+
+
+def team_answers(conn, team_id, round_id):
+    return {r["component_id"]: dict(r) for r in conn.execute(
+        "SELECT a.* FROM answers a JOIN components c ON c.id = a.component_id "
+        "JOIN questions q ON q.id = c.question_id WHERE a.team_id = ? AND q.round_id = ?", (team_id, round_id))}
+
+
+# ---- lifecycle ---------------------------------------------------------------------------------
+
+def _require_state(rnd, *states):
+    if rnd["state"] not in states:
+        raise Conflict(f"'{rnd['title']}' is {rnd['state'].lower()}, so that can't be done now")
+
+
+def open_round(conn, round_id, actor="host"):
+    rnd = get_round(conn, round_id)
+    _require_state(rnd, "WAITING")
+    if not rnd["enabled"]:
+        raise Conflict("This round is disabled")
+    if not round_components(conn, round_id):
+        raise Conflict("This round has no questions")
+    if rnd["counts_in_total"]:
+        other = conn.execute("SELECT title FROM rounds WHERE state = 'OPEN' AND counts_in_total = 1 AND id != ?",
+                             (round_id,)).fetchone()
+        if other:
+            raise Conflict(f"Lock '{other['title']}' before opening another round")
+    conn.execute("UPDATE rounds SET state = 'OPEN', opened_at = ? WHERE id = ?", (db.now(), round_id))
+    audit(conn, actor, "open round", round_id=round_id, detail=rnd["title"])
+
+
+def lock_round(conn, round_id, actor="host"):
+    rnd = get_round(conn, round_id)
+    _require_state(rnd, "OPEN")
+    conn.execute("UPDATE rounds SET state = 'LOCKED', locked_at = ? WHERE id = ?", (db.now(), round_id))
+    auto_mark(conn, round_id)
+    audit(conn, actor, "lock round", round_id=round_id, detail=rnd["title"])
+
+
+def start_scoring(conn, round_id, actor="host"):
+    rnd = get_round(conn, round_id)
+    _require_state(rnd, "LOCKED")
+    conn.execute("UPDATE rounds SET state = 'SCORING' WHERE id = ?", (round_id,))
+    audit(conn, actor, "start scoring", round_id=round_id, detail=rnd["title"])
+
+
+def finish_round(conn, round_id, actor="host"):
+    rnd = get_round(conn, round_id)
+    _require_state(rnd, "PUBLISHED")
+    if reopened_teams(conn, round_id):
+        raise Conflict("A team is still reopened in this round: lock it again first")
+    conn.execute("UPDATE rounds SET state = 'FINISHED' WHERE id = ?", (round_id,))
+    audit(conn, actor, "finish round", round_id=round_id, detail=rnd["title"])
+
+
+def reopened_teams(conn, round_id):
+    return conn.execute("SELECT t.id, t.name FROM team_rounds tr JOIN teams t ON t.id = tr.team_id "
+                        "WHERE tr.round_id = ? AND tr.reopened = 1 ORDER BY t.position", (round_id,)).fetchall()
+
+
+def reopen_team(conn, round_id, team_id, override=False, actor="host"):
+    """Emergency: let one team change its answers in a closed round. Nobody else is affected."""
+    rnd = get_round(conn, round_id)
+    team = get_team(conn, team_id)
+    if rnd["state"] == "FINISHED":
+        raise Conflict("This round is finished and can't be reopened")
+    if rnd["state"] == "PUBLISHED" and not override:
+        raise Conflict("Scores for this round are published: reopening needs the override")
+    _require_state(rnd, "LOCKED", "SCORING", "PUBLISHED")
+    if team_round(conn, team_id, round_id)["reopened"]:
+        raise Conflict(f"{team['name']} is already reopened")
+    _upsert_team_round(conn, team_id, round_id, reopened=1, reopened_at=db.now(), marked=0, marked_at=None)
+    audit(conn, actor, "reopen round for team (override after publishing)" if rnd["state"] == "PUBLISHED"
+          else "reopen round for team", team_id=team_id, round_id=round_id, detail=f"{rnd['title']} / {team['name']}")
+
+
+def relock_team(conn, round_id, team_id, actor="host"):
+    rnd = get_round(conn, round_id)
+    team = get_team(conn, team_id)
+    if not team_round(conn, team_id, round_id)["reopened"]:
+        raise Conflict(f"{team['name']} isn't reopened in this round")
+    _upsert_team_round(conn, team_id, round_id, reopened=0)
+    auto_mark(conn, round_id, team_id)
+    audit(conn, actor, "lock round for team", team_id=team_id, round_id=round_id,
+          detail=f"{rnd['title']} / {team['name']}")
+
+
+# ---- marking -----------------------------------------------------------------------------------
+
+def markable(comp) -> bool:
+    return comp["points"] > 0
+
+
+def auto_mark(conn, round_id, team_id=None):
+    """Mark what needs no judgement: Fact or Fiction answers, and blank text fields (0).
+
+    A scorer's own mark is never overwritten. Text that has been answered is left for the scorer;
+    an automatic 0 is removed if a reopened team fills the field in.
+    """
+    comps = [c for c in round_components(conn, round_id) if markable(c)]
+    teams = [get_team(conn, team_id)] if team_id else active_teams(conn)
+    all_auto = all(c["type"] == "fact_fiction" for c in comps)
+    for team in teams:
+        answers = team_answers(conn, team["id"], round_id)
+        for c in comps:
+            existing = conn.execute("SELECT auto FROM marks WHERE team_id = ? AND component_id = ?",
+                                    (team["id"], c["id"])).fetchone()
+            if existing and not existing["auto"]:
+                continue
+            given = answers.get(c["id"], {}).get("value", "")
+            if c["type"] == "fact_fiction":
+                points = c["points"] if given == c["answer"] else 0
+            elif not given:
+                points = 0
+            else:
+                conn.execute("DELETE FROM marks WHERE team_id = ? AND component_id = ?", (team["id"], c["id"]))
+                continue
+            conn.execute("INSERT INTO marks (team_id, component_id, points, auto, marked_by, marked_at) "
+                         "VALUES (?, ?, ?, 1, 'auto', ?) ON CONFLICT(team_id, component_id) DO UPDATE SET "
+                         "points = excluded.points, auto = 1, marked_by = 'auto', marked_at = excluded.marked_at",
+                         (team["id"], c["id"], points, db.now()))
+        if all_auto and not team_round(conn, team["id"], round_id)["reopened"]:
+            _upsert_team_round(conn, team["id"], round_id, marked=1, marked_at=db.now())
+
+
+def allowed_points(comp):
+    steps = round(comp["points"] / comp["step"])
+    return [round(i * comp["step"], 4) for i in range(steps + 1)]
+
+
+def set_mark(conn, team_id, component_id, points, actor) -> dict:
+    comp = conn.execute("SELECT c.*, q.round_id, q.type FROM components c JOIN questions q ON q.id = c.question_id "
+                        "WHERE c.id = ?", (component_id,)).fetchone()
+    if comp is None:
+        raise NotFound("No such answer field")
+    get_team(conn, team_id)
+    rnd = get_round(conn, comp["round_id"])
+    if rnd["state"] not in MARKABLE_STATES:
+        raise Conflict("Marks can only be changed once a round is locked and before it is finished")
+    if not markable(comp):
+        raise Conflict("This field isn't marked")
+    if not isinstance(points, (int, float)) or isinstance(points, bool) or \
+            not any(abs(points - p) < 1e-9 for p in allowed_points(comp)):
+        raise QuizError("Points must be one of " + ", ".join(f"{p:g}" for p in allowed_points(comp)))
+    old = conn.execute("SELECT points FROM marks WHERE team_id = ? AND component_id = ?",
+                       (team_id, component_id)).fetchone()
+    conn.execute("INSERT INTO marks (team_id, component_id, points, auto, marked_by, marked_at) "
+                 "VALUES (?, ?, ?, 0, ?, ?) ON CONFLICT(team_id, component_id) DO UPDATE SET "
+                 "points = excluded.points, auto = 0, marked_by = excluded.marked_by, marked_at = excluded.marked_at",
+                 (team_id, component_id, float(points), actor, db.now()))
+    before = "unmarked" if old is None else f"{old['points']:g}"
+    audit(conn, actor, "mark", team_id=team_id, round_id=rnd["id"],
+          detail=f"field {component_id}: {before} -> {float(points):g}")
+    return {"round_id": rnd["id"], "points": float(points)}
+
+
+def missing_marks(conn, team_id, round_id):
+    return [c["id"] for c in round_components(conn, round_id) if markable(c) and conn.execute(
+        "SELECT 1 FROM marks WHERE team_id = ? AND component_id = ?", (team_id, c["id"])).fetchone() is None]
+
+
+def set_team_marked(conn, team_id, round_id, marked, actor):
+    rnd = get_round(conn, round_id)
+    team = get_team(conn, team_id)
+    if rnd["state"] not in MARKABLE_STATES:
+        raise Conflict("This round isn't being scored")
+    if marked:
+        if team_round(conn, team_id, round_id)["reopened"]:
+            raise Conflict(f"{team['name']} is reopened in this round: it can be marked once locked again")
+        missing = missing_marks(conn, team_id, round_id)
+        if missing:
+            raise Conflict(f"{len(missing)} answer field(s) still need a mark")
+    _upsert_team_round(conn, team_id, round_id, marked=int(bool(marked)), marked_at=db.now() if marked else None)
+    audit(conn, actor, "team marked complete" if marked else "team marked unfinished", team_id=team_id,
+          round_id=round_id, detail=rnd["title"])
+
+
+def set_note(conn, team_id, round_id, note, actor):
+    if not isinstance(note, str) or len(note) > 500:
+        raise QuizError("Notes are limited to 500 characters")
+    get_round(conn, round_id)
+    get_team(conn, team_id)
+    _upsert_team_round(conn, team_id, round_id, note=note.strip())
+
+
+def team_is_marked(conn, team_id, round_id) -> bool:
+    if not any(markable(c) for c in round_components(conn, round_id)):
+        return True
+    return bool(team_round(conn, team_id, round_id)["marked"])
+
+
+def draft_points(conn, team_id, round_id) -> float:
+    return conn.execute(
+        "SELECT COALESCE(SUM(m.points), 0) FROM marks m JOIN components c ON c.id = m.component_id "
+        "JOIN questions q ON q.id = c.question_id WHERE m.team_id = ? AND q.round_id = ?",
+        (team_id, round_id)).fetchone()[0]
+
+
+# ---- tie-breaker -------------------------------------------------------------------------------
+
+def tiebreak_component(conn):
+    return conn.execute("SELECT c.*, q.round_id FROM components c JOIN questions q ON q.id = c.question_id "
+                        "JOIN rounds r ON r.id = q.round_id WHERE q.type = 'tiebreaker' AND r.enabled = 1").fetchone()
+
+
+def tiebreak_results(conn):
+    """Every active team's tie-breaker answer and its distance from the correct figure, closest first."""
+    comp = tiebreak_component(conn)
+    if comp is None:
+        return None
+    rows = []
+    for team in active_teams(conn):
+        a = conn.execute("SELECT value FROM answers WHERE team_id = ? AND component_id = ?",
+                         (team["id"], comp["id"])).fetchone()
+        answer = a["value"] if a else None
+        rows.append({"team_id": team["id"], "name": team["name"], "answer": answer,
+                     "distance": tiebreak_distance(answer, comp["answer"])})
+    rows.sort(key=lambda r: (r["distance"] is None, r["distance"] or 0, r["name"].lower()))
+    return {"round_id": comp["round_id"], "correct": comp["answer"], "results": rows}
+
+
+# ---- publishing --------------------------------------------------------------------------------
+
+def latest_snapshot(conn, round_id=None):
+    if round_id is None:
+        row = conn.execute("SELECT * FROM snapshots ORDER BY id DESC LIMIT 1").fetchone()
+    else:
+        row = conn.execute("SELECT * FROM snapshots WHERE round_id = ? ORDER BY id DESC LIMIT 1",
+                           (round_id,)).fetchone()
+    if row is None:
+        return None
+    return {"id": row["id"], "round_id": row["round_id"], "published_at": row["published_at"],
+            **json.loads(row["data"])}
+
+
+def unmarked_teams(conn, round_id):
+    return [t["name"] for t in active_teams(conn) if not team_is_marked(conn, t["id"], round_id)]
+
+
+def publish_round(conn, round_id, allow_unmarked=False, actor="host") -> dict:
+    """Freeze the round's marks into a snapshot and work out the new leaderboard from snapshots only."""
+    rnd = get_round(conn, round_id)
+    _require_state(rnd, "LOCKED", "SCORING", "PUBLISHED")
+    reopened = reopened_teams(conn, round_id)
+    if reopened:
+        raise Conflict("Lock the round again for " + ", ".join(t["name"] for t in reopened) + " first")
+    unmarked = unmarked_teams(conn, round_id)
+    if unmarked and not allow_unmarked:
+        raise Conflict("Not every team is marked: " + ", ".join(unmarked))
+
+    teams = active_teams(conn)
+    names = {t["id"]: t["name"] for t in teams}
+    marks = {}
+    for t in teams:
+        marks[t["id"]] = {str(r["component_id"]): r["points"] for r in conn.execute(
+            "SELECT m.component_id, m.points FROM marks m JOIN components c ON c.id = m.component_id "
+            "JOIN questions q ON q.id = c.question_id WHERE m.team_id = ? AND q.round_id = ?", (t["id"], round_id))}
+    data = {
+        "round_title": rnd["title"],
+        "counts_in_total": bool(rnd["counts_in_total"]),
+        "teams": {str(t): {"points": sum(m.values()), "marks": m} for t, m in marks.items()},
+    }
+    tb = tiebreak_results(conn)
+    if tb and tb["round_id"] == round_id:
+        data["tiebreak"] = {"correct": tb["correct"],
+                            "teams": {str(r["team_id"]): {"answer": r["answer"], "distance": r["distance"]}
+                                      for r in tb["results"]}}
+
+    # Totals from the latest snapshot of every counting round, with this round's new one in place.
+    totals = {t: 0.0 for t in names}
+    distances = None
+    published_rounds = conn.execute("SELECT DISTINCT round_id FROM snapshots").fetchall()
+    round_ids = {r["round_id"] for r in published_rounds} | {round_id}
+    for rid in round_ids:
+        snap = data if rid == round_id else latest_snapshot(conn, rid)
+        if snap.get("counts_in_total"):
+            for t in totals:
+                totals[t] += snap["teams"].get(str(t), {}).get("points", 0)
+        if snap.get("tiebreak"):
+            distances = {t: snap["tiebreak"]["teams"].get(str(t), {}).get("distance") for t in names}
+
+    previous = latest_snapshot(conn)
+    prev_rank = {row["team_id"]: row["rank"] for row in previous["leaderboard"]} if previous else {}
+    board = leaderboard(totals, names, distances)
+    for row in board:
+        row["round_points"] = data["teams"][str(row["team_id"])]["points"] if rnd["counts_in_total"] else None
+        row["previous_rank"] = prev_rank.get(row["team_id"])
+        row["movement"] = None if row["previous_rank"] is None else row["previous_rank"] - row["rank"]
+    data["leaderboard"] = board
+
+    published_at = db.now()
+    snap_id = conn.execute("INSERT INTO snapshots (round_id, published_at, data) VALUES (?, ?, ?)",
+                           (round_id, published_at, json.dumps(data))).lastrowid
+    first = rnd["state"] != "PUBLISHED"
+    conn.execute("UPDATE rounds SET state = 'PUBLISHED', published_at = ? WHERE id = ?", (published_at, round_id))
+    audit(conn, actor, "publish scores" if first else "republish scores", round_id=round_id,
+          detail=rnd["title"] + (f" (unmarked: {', '.join(unmarked)})" if unmarked else ""))
+    return {"snapshot_id": snap_id, "unmarked": unmarked}
+
+
+def reset_quiz(conn, actor="host"):
+    """Clear every answer, mark and result and put all rounds back to WAITING. Content and teams stay."""
+    for table in ("answers", "marks", "team_rounds", "snapshots"):
+        conn.execute(f"DELETE FROM {table}")
+    conn.execute("UPDATE rounds SET state = 'WAITING', opened_at = NULL, locked_at = NULL, published_at = NULL")
+    db.set_setting(conn, "display_final", 0)
+    audit(conn, actor, "reset quiz")
