@@ -1,0 +1,490 @@
+{
+  "format": "christmasquiz/1",
+  "title": "DPIR Christmas Quiz",
+  "settings": {
+    "show_question_text": false,
+    "closed_text": "The quiz is not currently open",
+    "team_waiting_text": "Waiting for the host to open the next round",
+    "display_waiting_text": "Waiting for the quiz to start"
+  },
+  "teams": [
+    {
+      "name": "Sample Team A",
+      "slug": "sample-team-a",
+      "active": true
+    },
+    {
+      "name": "Sample Team B",
+      "slug": "sample-team-b",
+      "active": true
+    },
+    {
+      "name": "Sample Team C",
+      "slug": "sample-team-c",
+      "active": true
+    },
+    {
+      "name": "Sample Team D",
+      "slug": "sample-team-d",
+      "active": true
+    }
+  ],
+  "rounds": [
+    {
+      "title": "Christmas Film Posters",
+      "enabled": true,
+      "counts_in_total": true,
+      "questions": [
+        {
+          "type": "text",
+          "prompt": "SAMPLE poster 1: replace with the real question",
+          "components": [
+            {
+              "label": "Film title",
+              "points": 1,
+              "step": 0.5,
+              "answer": "Sample film 1",
+              "accepted": [
+                "Sample film no. 1"
+              ]
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "prompt": "SAMPLE poster 2: replace with the real question",
+          "components": [
+            {
+              "label": "Film title",
+              "points": 1,
+              "step": 0.5,
+              "answer": "Sample film 2",
+              "accepted": [
+                "Sample film no. 2"
+              ]
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "prompt": "SAMPLE poster 3: replace with the real question",
+          "components": [
+            {
+              "label": "Film title",
+              "points": 1,
+              "step": 0.5,
+              "answer": "Sample film 3",
+              "accepted": [
+                "Sample film no. 3"
+              ]
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "prompt": "SAMPLE poster 4: replace with the real question",
+          "components": [
+            {
+              "label": "Film title",
+              "points": 1,
+              "step": 0.5,
+              "answer": "Sample film 4",
+              "accepted": [
+                "Sample film no. 4"
+              ]
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "prompt": "SAMPLE poster 5: replace with the real question",
+          "components": [
+            {
+              "label": "Film title",
+              "points": 1,
+              "step": 0.5,
+              "answer": "Sample film 5",
+              "accepted": [
+                "Sample film no. 5"
+              ]
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "prompt": "SAMPLE poster 6: replace with the real question",
+          "components": [
+            {
+              "label": "Film title",
+              "points": 1,
+              "step": 0.5,
+              "answer": "Sample film 6",
+              "accepted": [
+                "Sample film no. 6"
+              ]
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "prompt": "SAMPLE poster 7: replace with the real question",
+          "components": [
+            {
+              "label": "Film title",
+              "points": 1,
+              "step": 0.5,
+              "answer": "Sample film 7",
+              "accepted": [
+                "Sample film no. 7"
+              ]
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "prompt": "SAMPLE poster 8: replace with the real question",
+          "components": [
+            {
+              "label": "Film title",
+              "points": 1,
+              "step": 0.5,
+              "answer": "Sample film 8",
+              "accepted": [
+                "Sample film no. 8"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Christmas Music",
+      "enabled": true,
+      "counts_in_total": true,
+      "questions": [
+        {
+          "type": "multi_text",
+          "prompt": "SAMPLE music clip 1: replace with the real question",
+          "components": [
+            {
+              "label": "Song title",
+              "points": 1,
+              "step": 0.5,
+              "answer": "Sample song 1",
+              "accepted": []
+            },
+            {
+              "label": "Artist",
+              "points": 1,
+              "step": 0.5,
+              "answer": "Sample artist 1",
+              "accepted": []
+            }
+          ]
+        },
+        {
+          "type": "multi_text",
+          "prompt": "SAMPLE music clip 2: replace with the real question",
+          "components": [
+            {
+              "label": "Song title",
+              "points": 1,
+              "step": 0.5,
+              "answer": "Sample song 2",
+              "accepted": []
+            },
+            {
+              "label": "Artist",
+              "points": 1,
+              "step": 0.5,
+              "answer": "Sample artist 2",
+              "accepted": []
+            }
+          ]
+        },
+        {
+          "type": "multi_text",
+          "prompt": "SAMPLE music clip 3: replace with the real question",
+          "components": [
+            {
+              "label": "Song title",
+              "points": 1,
+              "step": 0.5,
+              "answer": "Sample song 3",
+              "accepted": []
+            },
+            {
+              "label": "Artist",
+              "points": 1,
+              "step": 0.5,
+              "answer": "Sample artist 3",
+              "accepted": []
+            }
+          ]
+        },
+        {
+          "type": "multi_text",
+          "prompt": "SAMPLE music clip 4: replace with the real question",
+          "components": [
+            {
+              "label": "Song title",
+              "points": 1,
+              "step": 0.5,
+              "answer": "Sample song 4",
+              "accepted": []
+            },
+            {
+              "label": "Artist",
+              "points": 1,
+              "step": 0.5,
+              "answer": "Sample artist 4",
+              "accepted": []
+            }
+          ]
+        },
+        {
+          "type": "multi_text",
+          "prompt": "SAMPLE music clip 5: replace with the real question",
+          "components": [
+            {
+              "label": "Song title",
+              "points": 1,
+              "step": 0.5,
+              "answer": "Sample song 5",
+              "accepted": []
+            },
+            {
+              "label": "Artist",
+              "points": 1,
+              "step": 0.5,
+              "answer": "Sample artist 5",
+              "accepted": []
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Fact or Fiction",
+      "enabled": true,
+      "counts_in_total": true,
+      "questions": [
+        {
+          "type": "fact_fiction",
+          "prompt": "SAMPLE statement 1: replace with the real statement",
+          "components": [
+            {
+              "label": "Fact or fiction",
+              "points": 1,
+              "answer": "FACT"
+            }
+          ]
+        },
+        {
+          "type": "fact_fiction",
+          "prompt": "SAMPLE statement 2: replace with the real statement",
+          "components": [
+            {
+              "label": "Fact or fiction",
+              "points": 1,
+              "answer": "FICTION"
+            }
+          ]
+        },
+        {
+          "type": "fact_fiction",
+          "prompt": "SAMPLE statement 3: replace with the real statement",
+          "components": [
+            {
+              "label": "Fact or fiction",
+              "points": 1,
+              "answer": "FACT"
+            }
+          ]
+        },
+        {
+          "type": "fact_fiction",
+          "prompt": "SAMPLE statement 4: replace with the real statement",
+          "components": [
+            {
+              "label": "Fact or fiction",
+              "points": 1,
+              "answer": "FICTION"
+            }
+          ]
+        },
+        {
+          "type": "fact_fiction",
+          "prompt": "SAMPLE statement 5: replace with the real statement",
+          "components": [
+            {
+              "label": "Fact or fiction",
+              "points": 1,
+              "answer": "FACT"
+            }
+          ]
+        },
+        {
+          "type": "fact_fiction",
+          "prompt": "SAMPLE statement 6: replace with the real statement",
+          "components": [
+            {
+              "label": "Fact or fiction",
+              "points": 1,
+              "answer": "FICTION"
+            }
+          ]
+        },
+        {
+          "type": "fact_fiction",
+          "prompt": "SAMPLE statement 7: replace with the real statement",
+          "components": [
+            {
+              "label": "Fact or fiction",
+              "points": 1,
+              "answer": "FACT"
+            }
+          ]
+        },
+        {
+          "type": "fact_fiction",
+          "prompt": "SAMPLE statement 8: replace with the real statement",
+          "components": [
+            {
+              "label": "Fact or fiction",
+              "points": 1,
+              "answer": "FICTION"
+            }
+          ]
+        },
+        {
+          "type": "fact_fiction",
+          "prompt": "SAMPLE statement 9: replace with the real statement",
+          "components": [
+            {
+              "label": "Fact or fiction",
+              "points": 1,
+              "answer": "FACT"
+            }
+          ]
+        },
+        {
+          "type": "fact_fiction",
+          "prompt": "SAMPLE statement 10: replace with the real statement",
+          "components": [
+            {
+              "label": "Fact or fiction",
+              "points": 1,
+              "answer": "FICTION"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Christmas Connections",
+      "enabled": true,
+      "counts_in_total": true,
+      "questions": [
+        {
+          "type": "multi_text",
+          "prompt": "SAMPLE connection 1: replace with the real question",
+          "components": [
+            {
+              "label": "Connection",
+              "points": 1,
+              "step": 0.5,
+              "answer": "Sample connection 1",
+              "accepted": []
+            },
+            {
+              "label": "Follow-up answer",
+              "points": 1,
+              "step": 0.5,
+              "answer": "Sample follow-up 1",
+              "accepted": []
+            }
+          ]
+        },
+        {
+          "type": "multi_text",
+          "prompt": "SAMPLE connection 2: replace with the real question",
+          "components": [
+            {
+              "label": "Connection",
+              "points": 1,
+              "step": 0.5,
+              "answer": "Sample connection 2",
+              "accepted": []
+            },
+            {
+              "label": "Follow-up answer",
+              "points": 1,
+              "step": 0.5,
+              "answer": "Sample follow-up 2",
+              "accepted": []
+            }
+          ]
+        },
+        {
+          "type": "multi_text",
+          "prompt": "SAMPLE connection 3: replace with the real question",
+          "components": [
+            {
+              "label": "Connection",
+              "points": 1,
+              "step": 0.5,
+              "answer": "Sample connection 3",
+              "accepted": []
+            },
+            {
+              "label": "Follow-up answer",
+              "points": 1,
+              "step": 0.5,
+              "answer": "Sample follow-up 3",
+              "accepted": []
+            }
+          ]
+        },
+        {
+          "type": "multi_text",
+          "prompt": "SAMPLE connection 4: replace with the real question",
+          "components": [
+            {
+              "label": "Connection",
+              "points": 1,
+              "step": 0.5,
+              "answer": "Sample connection 4",
+              "accepted": []
+            },
+            {
+              "label": "Follow-up answer",
+              "points": 1,
+              "step": 0.5,
+              "answer": "Sample follow-up 4",
+              "accepted": []
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Tie-breaker",
+      "enabled": true,
+      "counts_in_total": false,
+      "questions": [
+        {
+          "type": "tiebreaker",
+          "prompt": "SAMPLE tie-breaker: replace with the real question",
+          "components": [
+            {
+              "label": "Your answer",
+              "points": 0,
+              "answer": "1234"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,274 @@
+{
+  "$defs": {
+    "Component": {
+      "additionalProperties": false,
+      "properties": {
+        "label": {
+          "description": "Field label shown to teams, e.g. 'Song title'.",
+          "maxLength": 80,
+          "minLength": 1,
+          "title": "Label",
+          "type": "string"
+        },
+        "points": {
+          "description": "Maximum points for this field.",
+          "maximum": 100,
+          "minimum": 0,
+          "title": "Points",
+          "type": "number"
+        },
+        "step": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "maximum": 100,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Scoring increment. 0.5 on a 1-point field allows 0, 0.5 and 1.",
+          "title": "Step"
+        },
+        "answer": {
+          "default": "",
+          "description": "Correct answer. Never shown to teams.",
+          "maxLength": 500,
+          "title": "Answer",
+          "type": "string"
+        },
+        "accepted": {
+          "description": "Other answers to accept.",
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 50,
+          "title": "Accepted",
+          "type": "array"
+        }
+      },
+      "required": [
+        "label",
+        "points"
+      ],
+      "title": "Component",
+      "type": "object"
+    },
+    "Question": {
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "enum": [
+            "text",
+            "multi_text",
+            "fact_fiction",
+            "tiebreaker"
+          ],
+          "title": "Type",
+          "type": "string"
+        },
+        "prompt": {
+          "default": "",
+          "description": "Question text. Shown to teams only when show_question_text is on.",
+          "maxLength": 1000,
+          "title": "Prompt",
+          "type": "string"
+        },
+        "components": {
+          "anyOf": [
+            {
+              "items": {
+                "$ref": "#/$defs/Component"
+              },
+              "maxItems": 10,
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Answer fields. Optional for text, fact_fiction and tiebreaker questions; required for multi_text.",
+          "title": "Components"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "title": "Question",
+      "type": "object"
+    },
+    "Round": {
+      "additionalProperties": false,
+      "properties": {
+        "title": {
+          "maxLength": 100,
+          "minLength": 1,
+          "title": "Title",
+          "type": "string"
+        },
+        "enabled": {
+          "default": true,
+          "title": "Enabled",
+          "type": "boolean"
+        },
+        "counts_in_total": {
+          "default": true,
+          "description": "False for a tie-breaker round.",
+          "title": "Counts In Total",
+          "type": "boolean"
+        },
+        "questions": {
+          "items": {
+            "$ref": "#/$defs/Question"
+          },
+          "maxItems": 100,
+          "minItems": 1,
+          "title": "Questions",
+          "type": "array"
+        }
+      },
+      "required": [
+        "title",
+        "questions"
+      ],
+      "title": "Round",
+      "type": "object"
+    },
+    "Settings": {
+      "additionalProperties": false,
+      "properties": {
+        "show_question_text": {
+          "default": false,
+          "title": "Show Question Text",
+          "type": "boolean"
+        },
+        "closed_text": {
+          "default": "The quiz is not currently open",
+          "maxLength": 200,
+          "minLength": 1,
+          "title": "Closed Text",
+          "type": "string"
+        },
+        "team_waiting_text": {
+          "default": "Waiting for the host to open the next round",
+          "maxLength": 200,
+          "minLength": 1,
+          "title": "Team Waiting Text",
+          "type": "string"
+        },
+        "display_waiting_text": {
+          "default": "Waiting for the quiz to start",
+          "maxLength": 200,
+          "minLength": 1,
+          "title": "Display Waiting Text",
+          "type": "string"
+        }
+      },
+      "title": "Settings",
+      "type": "object"
+    },
+    "Team": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "maxLength": 60,
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        },
+        "slug": {
+          "anyOf": [
+            {
+              "pattern": "^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Used in the team's address.",
+          "title": "Slug"
+        },
+        "active": {
+          "default": true,
+          "title": "Active",
+          "type": "boolean"
+        },
+        "pin": {
+          "anyOf": [
+            {
+              "pattern": "^\\d{4,8}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "4-8 digits. Leave out to keep a team's PIN or have one generated.",
+          "title": "Pin"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "title": "Team",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "format": {
+      "const": "christmasquiz/1",
+      "title": "Format",
+      "type": "string"
+    },
+    "title": {
+      "maxLength": 100,
+      "minLength": 1,
+      "title": "Title",
+      "type": "string"
+    },
+    "settings": {
+      "$ref": "#/$defs/Settings"
+    },
+    "teams": {
+      "anyOf": [
+        {
+          "items": {
+            "$ref": "#/$defs/Team"
+          },
+          "maxItems": 100,
+          "type": "array"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Leave out to keep the current teams.",
+      "title": "Teams"
+    },
+    "rounds": {
+      "items": {
+        "$ref": "#/$defs/Round"
+      },
+      "maxItems": 30,
+      "minItems": 1,
+      "title": "Rounds",
+      "type": "array"
+    }
+  },
+  "required": [
+    "format",
+    "title",
+    "rounds"
+  ],
+  "title": "Christmas quiz configuration",
+  "type": "object",
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}
