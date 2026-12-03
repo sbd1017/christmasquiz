@@ -1,0 +1,31 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+*.egg-info/
+build/
+dist/
+
+# Local settings and secrets
+.env
+.env.*
+!.env.example
+*.credentials.txt
+
+# Live data: databases, backups, exports, logs
+var/
+data/
+backups/
+*.sqlite3
+*.sqlite3-*
+*.db
+*.db-*
+*.log
+exports/
+
+# Editors and OS
+.DS_Store
+.idea/
+.vscode/
