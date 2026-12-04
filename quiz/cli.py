@@ -12,11 +12,11 @@ from pydantic import ValidationError
 
 from . import content, db, game
 from .config import load_settings
-from .security import generate_password, hash_secret
+from .security import generate_pin, hash_secret
 
 ROLE_KEYS = {"host": "QUIZ_HOST_PASSWORD_HASH", "scorer": "QUIZ_SCORER_PASSWORD_HASH",
              "display": "QUIZ_DISPLAY_CODE_HASH"}
-ROLE_LENGTHS = {"host": 20, "scorer": 16, "display": 12}
+PIN_FORMAT = re.compile(r"^\d{4,8}$")
 
 
 def _db_path():
@@ -52,15 +52,18 @@ def cmd_init_secrets(args):
         print("QUIZ_SECRET_KEY: generated")
     for role, key in ROLE_KEYS.items():
         if not env.get(key, "").startswith("scrypt:"):
-            password = generate_password(ROLE_LENGTHS[role])
-            _set_env_value(args.env, key, hash_secret(password))
-            print(f"{role}: {password}")
+            pin = generate_pin()
+            _set_env_value(args.env, key, hash_secret(pin))
+            print(f"{role}: {pin}")
 
 
 def cmd_set_password(args):
-    password = args.password or generate_password(ROLE_LENGTHS[args.role])
-    _set_env_value(args.env, ROLE_KEYS[args.role], hash_secret(password))
-    print(f"{args.role}: {password}")
+    pin = args.pin or generate_pin()
+    if not PIN_FORMAT.match(pin):
+        print("A PIN is 4 to 8 digits.", file=sys.stderr)
+        return 1
+    _set_env_value(args.env, ROLE_KEYS[args.role], hash_secret(pin))
+    print(f"{args.role}: {pin}")
     print("Restart the service for this to take effect (existing sign-ins stay valid until they expire).")
 
 
@@ -151,9 +154,9 @@ def main(argv=None):
     p.add_argument("--env", required=True)
     p.set_defaults(func=cmd_init_secrets)
 
-    p = sub.add_parser("set-password", help="set (or generate) the host, scorer or display password")
+    p = sub.add_parser("set-password", help="set (or generate) the host, scorer or display PIN")
     p.add_argument("role", choices=list(ROLE_KEYS))
-    p.add_argument("--password")
+    p.add_argument("--pin", help="4 to 8 digits; leave out to generate 6")
     p.add_argument("--env", required=True)
     p.set_defaults(func=cmd_set_password)
 

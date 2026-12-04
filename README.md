@@ -15,7 +15,7 @@ Live at `https://mubar.uk/quiz` (a Raspberry Pi 5 behind Cloudflare Tunnel).
 - **Live updates**: a WebSocket per page, with automatic fallback to HTTPS long-polling when a network
   blocks WebSockets. Events only say what changed; pages then fetch state over ordinary requests, so
   a missed event or a restart just means a reload of state (`quiz/live.py`).
-- **Roles**: team (PIN), host (password), scorer (password), display (code). Server-side sessions in
+- **Roles**: team, host, scorer and display, each signing in with a numeric PIN. Server-side sessions in
   SQLite (the cookie holds a random token; the database holds its HMAC), one cookie per role, CSRF
   token on every write, role checked on every request. Team requests never name a team: the team
   always comes from the session.
@@ -35,7 +35,7 @@ quiz/security.py    hashing, sessions, login limits     quiz/cli.py      setup, 
 python3 -m venv .venv
 .venv/bin/pip install -r requirements-dev.txt
 cp .env.example .env
-.venv/bin/python -m quiz.cli init-secrets --env .env     # prints host, scorer and display passwords once
+.venv/bin/python -m quiz.cli init-secrets --env .env     # prints host, scorer and display PINs once
 set -a; . ./.env; set +a
 .venv/bin/python -m quiz.cli import sample/sample-quiz.json   # prints the sample teams' PINs
 .venv/bin/python -m quiz
@@ -55,7 +55,7 @@ Then open `http://127.0.0.1:8991/quiz/host`, sign in and enable the event.
 | `QUIZ_TRUSTED_PROXIES` | Addresses allowed to set `X-Real-IP` (nginx on the same Pi). |
 | `QUIZ_BACKUP_KEEP` | How many backups to keep (60). |
 | `QUIZ_SECRET_KEY` | Random, 32+ characters; keys the session token hashes. |
-| `QUIZ_HOST_PASSWORD_HASH`, `QUIZ_SCORER_PASSWORD_HASH`, `QUIZ_DISPLAY_CODE_HASH` | scrypt hashes, never the passwords. |
+| `QUIZ_HOST_PASSWORD_HASH`, `QUIZ_SCORER_PASSWORD_HASH`, `QUIZ_DISPLAY_CODE_HASH` | scrypt hashes of the role PINs, never the PINs. |
 
 ## Testing
 
@@ -100,8 +100,9 @@ Install or update from a checkout on the Pi:
 sudo deploy/install.sh --activate
 ```
 
-The first run creates `/etc/christmasquiz/env` and prints the host, scorer and display credentials
-once. To replace one later: `sudo christmasquiz-admin set-password host` then
+The first run creates `/etc/christmasquiz/env` and prints the host, scorer and display PINs
+(6 digits) once. To replace one later: `sudo christmasquiz-admin set-password host` (generates one)
+or `sudo christmasquiz-admin set-password host --pin 4821` (4 to 8 digits), then
 `sudo systemctl restart christmasquiz`.
 
 ## Cloudflare Tunnel routing

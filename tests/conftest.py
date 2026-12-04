@@ -12,7 +12,7 @@ from quiz.security import hash_secret
 
 ROOT = Path(__file__).resolve().parent.parent
 ORIGIN = "http://testserver"
-PASSWORDS = {"host": "host-password-123", "scorer": "scorer-password-123", "display": "display-code-123"}
+PASSWORDS = {"host": "482913", "scorer": "730256", "display": "1958"}
 PINS = {"sample-team-a": "1111", "sample-team-b": "2222", "sample-team-c": "3333", "sample-team-d": "4444"}
 
 # Hashing is deliberately slow; work it out once for the whole run.

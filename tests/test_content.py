@@ -163,3 +163,15 @@ def test_backups_are_pruned(tmp_path):
 def test_wal_mode_is_on(quiz):
     assert quiz.conn().execute("PRAGMA journal_mode").fetchone()[0] == "wal"
     assert Path(quiz.settings.db_path).exists()
+
+
+def test_role_pins_are_digits(tmp_path, capsys):
+    env = tmp_path / "env"
+    assert cli(["set-password", "host", "--env", str(env)]) == 0
+    pin = capsys.readouterr().out.splitlines()[0].split(": ")[1]
+    assert pin.isdigit() and len(pin) == 6
+    assert cli(["set-password", "scorer", "--pin", "4821", "--env", str(env)]) == 0
+    assert cli(["set-password", "display", "--pin", "abc123", "--env", str(env)]) == 1
+    text = env.read_text()
+    assert "QUIZ_HOST_PASSWORD_HASH=scrypt:" in text and "QUIZ_SCORER_PASSWORD_HASH=scrypt:" in text
+    assert "QUIZ_DISPLAY_CODE_HASH" not in text

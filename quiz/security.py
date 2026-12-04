@@ -41,12 +41,6 @@ def generate_pin() -> str:
     return "%06d" % secrets.randbelow(1_000_000)
 
 
-def generate_password(length=20) -> str:
-    # No look-alike characters: these get read out and typed in.
-    alphabet = "abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789"
-    return "".join(secrets.choice(alphabet) for _ in range(length))
-
-
 def token_hash(secret_key: str, token: str) -> str:
     return hmac.new(secret_key.encode(), token.encode(), hashlib.sha256).hexdigest()
 

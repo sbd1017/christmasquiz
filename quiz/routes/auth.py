@@ -1,4 +1,4 @@
-"""Signing in and out. Team PINs and role passwords are checked against scrypt hashes."""
+"""Signing in and out. Team and role PINs are checked against scrypt hashes."""
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse
@@ -56,9 +56,9 @@ def role_login(role: str, request: Request, password: str = Body(embed=True, max
         raise HTTPException(404, "Not found")
     limiter, ip = request.app.state.limiter, client_ip(request)
     _too_many(limiter, ip, role)
-    if not (verify_secret(password, stored or DUMMY_HASH) and stored):
+    if not (verify_secret(password.strip(), stored or DUMMY_HASH) and stored):
         limiter.failed(ip, role)
-        raise HTTPException(401, "That isn't right")
+        raise HTTPException(401, "That PIN isn't right")
     if role != "display":
         with db.transaction(conn):
             audit(conn, role, "sign in")

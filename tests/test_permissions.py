@@ -105,14 +105,14 @@ def test_writes_need_csrf_token_and_our_origin(quiz):
     r = host.post("/quiz/api/host/event", json={"enabled": False},
                   headers={"origin": "https://evil.example", "x-csrf-token": host.csrf})
     assert r.status_code == 403
-    r = quiz.browser().post("/quiz/api/login/host", json={"password": "host-password-123"},
+    r = quiz.browser().post("/quiz/api/login/host", json={"password": "482913"},
                             headers={"origin": "https://evil.example"})
     assert r.status_code == 403
 
 
 def test_session_cookies_are_http_only_and_scoped(quiz):
     client = quiz.browser()
-    r = client.post("/quiz/api/login/host", json={"password": "host-password-123"}, headers={"origin": ORIGIN})
+    r = client.post("/quiz/api/login/host", json={"password": "482913"}, headers={"origin": ORIGIN})
     cookie = r.headers["set-cookie"]
     assert "HttpOnly" in cookie and "Path=/quiz" in cookie and "SameSite=lax" in cookie
     # The cookie is a random token; the database only has its HMAC.
