@@ -95,3 +95,26 @@ def test_stale_cursor_after_restart_asks_for_a_reload(quiz):
     team = quiz.team()
     data = team.get("/quiz/api/live/poll?role=team&boot=previous-run&after=99").json()
     assert data["reset"] is True and data["boot"] == quiz.app.state.hub.boot
+
+
+def test_request_connection_works_across_worker_threads(quiz):
+    # A request's dependencies and endpoint can run on different threadpool threads.
+    import threading
+    from quiz import db
+    conn = db.connect(quiz.settings.db_path)
+    result = {}
+    worker = threading.Thread(target=lambda: result.update(n=conn.execute("SELECT COUNT(*) FROM teams").fetchone()[0]))
+    worker.start(); worker.join()
+    conn.close()
+    assert result["n"] == 4
+
+
+def test_simultaneous_state_requests_all_succeed(quiz):
+    from concurrent.futures import ThreadPoolExecutor
+    host, display = quiz.role("host"), quiz.role("display")
+    teams = [quiz.team(s) for s in ("sample-team-a", "sample-team-b", "sample-team-c", "sample-team-d")]
+    calls = [(host, "/quiz/api/host/state"), (display, "/quiz/api/display/state")] + \
+            [(t, "/quiz/api/team/state") for t in teams]
+    with ThreadPoolExecutor(12) as pool:
+        codes = list(pool.map(lambda c: c[0].get(c[1]).status_code, calls * 10))
+    assert set(codes) == {200}
