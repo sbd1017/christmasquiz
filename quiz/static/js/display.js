@@ -14,9 +14,10 @@ function movement(m) {
 }
 
 function board(data, heading) {
+  const final = data.mode === 'final';   // the final table leaves out the last round's column
   const rows = data.leaderboard.map((row, i) => row.hidden
     ? el('tr', { class: 'hidden-row', 'aria-hidden': 'true' },
-      el('td', { class: 'rank' }, '?'), el('td', {}, ''), el('td', {}, ''), el('td', {}, ''), el('td', {}, ''))
+      el('td', { class: 'rank' }, '?'), el('td', {}, ''), final ? null : el('td', {}, ''), el('td', {}, ''), el('td', {}, ''))
     : el('tr', {
       class: [i === 0 ? 'first' : '', data.mode === 'final' && !revealedNames.has(row.name) ? 'revealed-now' : '']
         .filter(Boolean).join(' '),
@@ -24,17 +25,34 @@ function board(data, heading) {
     },
     el('td', { class: 'rank' }, row.rank),
     el('td', {}, row.name),
-    el('td', { class: 'num' }, row.round_points === null ? '' : pts(row.round_points)),
+    final ? null : el('td', { class: 'num' }, row.round_points === null ? '' : pts(row.round_points)),
     el('td', { class: 'num' }, el('strong', {}, pts(row.total))),
     movement(row.movement)));
   return [
     el('h2', {}, heading),
     el('table', { class: 'board' },
       el('thead', {}, el('tr', {}, el('th', { class: 'rank' }, 'Rank'), el('th', {}, 'Team'),
-        el('th', { class: 'num' }, data.snapshot.counts_in_total ? data.snapshot.round_title : ''),
+        final ? null : el('th', { class: 'num' }, data.snapshot.counts_in_total ? data.snapshot.round_title : ''),
         el('th', { class: 'num' }, 'Total'), el('th', { class: 'move' }, 'Move'))),
       el('tbody', {}, ...rows)),
   ];
+}
+
+// The trophy waits as a silhouette while places are revealed and turns gold for the winner.
+let celebrated = null;   // snapshot whose winner has already been celebrated on this screen
+function celebration(data) {
+  const art = document.getElementById('trophy-art').content.firstElementChild.cloneNode(true);
+  const done = data.reveal && data.reveal.total > 0 && data.reveal.revealed >= data.reveal.total;
+  if (!done) {
+    return el('div', { class: 'celebration waiting' }, art, el('p', { class: 'winner-label' }, 'And the winner is…'));
+  }
+  const winners = data.leaderboard.filter(r => r.rank === 1);
+  const fresh = celebrated !== data.snapshot.id;
+  celebrated = data.snapshot.id;
+  return el('div', { class: `celebration won${fresh ? ' fresh' : ''}` }, art,
+    el('p', { class: 'winner-label' }, winners.length > 1 ? 'Joint winners' : 'Winners'),
+    el('p', { class: 'winner-name' }, winners.map(w => w.name).join(' & ')),
+    el('p', { class: 'winner-points' }, `${pts(winners[0].total)} points`));
 }
 
 // Rows start where they were on the previous leaderboard and slide to their new places.
@@ -64,7 +82,9 @@ function render(data) {
     nodes.push(el('p', { class: 'display-message' }, 'Scores are being checked'),
       el('p', { class: 'display-sub' }, data.checking_rounds.join(', ')));
   } else if (data.mode === 'final') {
-    nodes.push(...board(data, 'Final standings'));
+    nodes.push(el('div', { class: 'final-layout' },
+      el('div', { class: 'final-board' }, ...board(data, 'Final standings')),
+      celebration(data)));
   } else {
     nodes.push(...board(data, `Standings after ${data.snapshot.round_title}`));
   }

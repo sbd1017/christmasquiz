@@ -233,7 +233,44 @@ dialog::backdrop { background: rgba(31, 26, 30, .55); }
   background: transparent; }
 .display-conn[data-state="reconnecting"], .display-conn[data-state="offline"] { background: #ffb3c7; }
 
+/* final standings: table on the left, trophy on the right */
+.final-layout { display: flex; gap: 4vw; align-items: flex-start; flex: 1; }
+.final-board { flex: 1 1 auto; min-width: 0; }
+.final-board .board th.num { width: 12vw; }
+.celebration { flex: 0 0 34vw; text-align: center; margin-top: 2vh; }
+.celebration .trophy { width: 100%; max-height: 56vh; overflow: visible; }
+.trophy .gold { fill: #f2c14e; stroke: #f2c14e; }
+.trophy path.gold[fill="none"] { fill: none; }
+.trophy .gold-dark { fill: #d99b1c; }
+.trophy .base { fill: var(--plum-soft); }
+.trophy .shine { stroke: #fff7da; opacity: .7; }
+.trophy .star { fill: var(--white); }
+.trophy .plaque { font: 700 15px "Segoe UI", Arial, sans-serif; fill: var(--plum); }
+.trophy .sparkle { fill: #fff7da; opacity: 0; transform-box: fill-box; transform-origin: center; }
+.winner-label { font-size: 3vh; margin: 2vh 0 0; color: #f3d6e6; letter-spacing: .12em; text-transform: uppercase; }
+.winner-name { font-size: 6.5vh; font-weight: 800; margin: .5vh 0 0; line-height: 1.1; }
+.winner-points { font-size: 3vh; margin: 1vh 0 0; color: #f3d6e6; }
+/* waiting: a quiet outline of the trophy */
+.celebration.waiting .trophy * { fill: none; stroke: var(--plum-soft); stroke-width: 3; }
+.celebration.waiting .trophy .sparkles, .celebration.waiting .trophy .plaque { display: none; }
+.celebration.waiting .winner-label { color: #c9a9bf; }
+/* the winner: trophy springs up, sways, sparkles twinkle */
+.celebration.won .cup { transform-origin: 120px 235px; animation: sway 3.2s ease-in-out 2.4s infinite; }
+.celebration.won.fresh .trophy { animation: trophy-in 1.2s cubic-bezier(.2, .9, .3, 1.25) .8s both; }
+.celebration.won.fresh .winner-label, .celebration.won.fresh .winner-name, .celebration.won.fresh .winner-points {
+  animation: rise .8s ease 1.7s both; }
+.celebration.won .sparkle { animation: twinkle 1.8s ease-in-out infinite; }
+.sparkle.s1 { animation-delay: 1.9s; } .sparkle.s2 { animation-delay: 2.3s; } .sparkle.s3 { animation-delay: 2.7s; }
+.sparkle.s4 { animation-delay: 2.1s; } .sparkle.s5 { animation-delay: 2.5s; }
+@keyframes trophy-in { from { opacity: 0; transform: translateY(8vh) scale(.5); }
+  60% { opacity: 1; transform: translateY(-1.5vh) scale(1.06); } to { transform: none; } }
+@keyframes rise { from { opacity: 0; transform: translateY(2vh); } to { opacity: 1; transform: none; } }
+@keyframes sway { 0%, 100% { transform: rotate(0); } 25% { transform: rotate(-2.5deg); } 75% { transform: rotate(2.5deg); } }
+@keyframes twinkle { 0%, 100% { opacity: 0; transform: scale(.3) rotate(0); } 50% { opacity: 1; transform: scale(1.1) rotate(45deg); } }
+
 @media (prefers-reduced-motion: reduce) {
+  .celebration .trophy, .celebration .cup, .celebration p { animation: none !important; }
+  .celebration.won .sparkle { animation: none; opacity: .8; }
   .board tbody tr { transition: none; }
   .board tr.revealed-now { animation: none; }
 }
