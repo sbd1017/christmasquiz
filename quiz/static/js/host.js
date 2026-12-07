@@ -124,8 +124,32 @@ function eventPanel() {
           state.display_final ? 'Display shows round standings' : 'Display shows final standings'),
       }, state.display_final ? 'Display: back to round standings' : 'Display: show final standings'),
       el('a', { class: 'button ghost', href: `${base}/display`, target: '_blank', rel: 'noopener' }, 'Open display')),
+    state.display_final ? revealControls() : null,
     el('p', { class: 'muted small' }, `Question text is ${state.show_question_text ? 'shown to' : 'hidden from'} teams ` +
       '(change it under Teams and content).'));
+}
+
+function ordinal(n) {
+  const tens = n % 100;
+  if (tens >= 11 && tens <= 13) return `${n}th`;
+  return `${n}${{ 1: 'st', 2: 'nd', 3: 'rd' }[n % 10] || 'th'}`;
+}
+
+// Final standings start hidden on the display; each press shows the next place up, ending with the winner.
+function revealControls() {
+  const r = state.final_reveal;
+  if (!r || !r.total) return el('p', { class: 'muted small' }, 'Publish a round to have standings to reveal.');
+  const reveal = action => act('/api/host/display/reveal', { action },
+    { next: 'Next place revealed', all: 'All places revealed', hide: 'Standings hidden again' }[action]);
+  const done = r.revealed >= r.total;
+  return el('div', {},
+    el('p', { class: 'small' }, done ? 'Every place is showing on the display.'
+      : `Display shows ${r.revealed} of ${r.total} places. Next to reveal: ${ordinal(r.next_rank)} place.`),
+    el('div', { class: 'actions' },
+      done ? null : el('button', { type: 'button', class: 'button primary', onclick: () => reveal('next') },
+        r.next_rank === 1 ? 'Reveal the winner' : `Reveal ${ordinal(r.next_rank)} place`),
+      done ? null : el('button', { type: 'button', class: 'button', onclick: () => reveal('all') }, 'Reveal all'),
+      r.revealed ? el('button', { type: 'button', class: 'button ghost', onclick: () => reveal('hide') }, 'Hide all again') : null));
 }
 
 function roundsPanel() {
@@ -141,7 +165,7 @@ function roundsPanel() {
         reopened.length ? el('div', { class: 'no small' }, `Reopened: ${reopened.join(', ')}`) : null),
       el('td', { class: 'small' }, r.state === 'WAITING' ? '–' : `${answered}/${active} teams answered`,
         r.state === 'WAITING' || r.state === 'OPEN' ? '' : el('div', {}, `${marked}/${active} marked`)),
-      el('td', {}, el('div', { class: 'actions tight' }, ...(r.enabled ? roundActions(r) : []))));
+      el('td', {}, el('div', { class: 'actions' }, ...(r.enabled ? roundActions(r) : []))));
   });
   return el('section', { class: 'panel' },
     el('h2', {}, 'Rounds'),

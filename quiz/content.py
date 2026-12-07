@@ -206,6 +206,7 @@ def import_config(conn, cfg: QuizConfig, clear_results=False) -> dict:
     db.set_setting(conn, "team_waiting_text", cfg.settings.team_waiting_text)
     db.set_setting(conn, "display_waiting_text", cfg.settings.display_waiting_text)
     db.set_setting(conn, "display_final", 0)
+    db.set_setting(conn, "final_revealed", 0)
 
     new_pins = {}
     if cfg.teams is not None:

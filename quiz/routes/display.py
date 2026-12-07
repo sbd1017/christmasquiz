@@ -19,8 +19,12 @@ def display_state(conn) -> dict:
                  for row in snap["leaderboard"]]
     open_rounds = [r["title"] for r in rounds if r["state"] == "OPEN"]
     checking = [r["title"] for r in rounds if r["state"] in ("LOCKED", "SCORING")]
+    reveal = None
     if settings["display_final"] == "1" and board:
         mode = "final"
+        reveal = game.final_reveal(conn)
+        hidden = reveal["total"] - reveal["revealed"]
+        board = [{"hidden": True} for _ in board[:hidden]] + board[hidden:]
     elif open_rounds:
         mode = "in_progress"
     elif checking:
@@ -38,6 +42,7 @@ def display_state(conn) -> dict:
         "snapshot": {"id": snap["id"], "round_title": snap["round_title"],
                      "counts_in_total": snap.get("counts_in_total", True)} if snap else None,
         "leaderboard": board,
+        "reveal": reveal,
     }
 
 

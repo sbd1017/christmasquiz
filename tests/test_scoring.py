@@ -205,3 +205,42 @@ def test_blank_text_answers_score_zero_automatically(quiz):
     assert marks[comps[1]["id"]] == (comps[1]["id"], 0, 1)   # blank: 0, automatically
     quiz.post(scorer, "/quiz/api/scorer/marks", {"team_id": tid, "component_id": comps[0]["id"], "points": 1})
     assert quiz.post(scorer, f"/quiz/api/scorer/rounds/{rid}/teams/{tid}/marked", {"marked": True}).status_code == 200
+
+
+def test_final_standings_are_revealed_from_last_place(quiz):
+    host, scorer, display = quiz.role("host"), quiz.role("scorer"), quiz.role("display")
+    rid, comps = run_round(quiz, host, FILMS, {})
+    for slug, p in (("sample-team-a", 1), ("sample-team-b", 0.5), ("sample-team-c", 0.5), ("sample-team-d", 0)):
+        mark_all(quiz, scorer, rid, comps, slug, p)
+    quiz.post(host, f"/quiz/api/host/rounds/{rid}/publish", {"confirm": True})
+    quiz.post(host, "/quiz/api/host/display", {"final": True})
+
+    def shown():
+        state = display.get("/quiz/api/display/state").json()
+        assert state["mode"] == "final"
+        return [None if row.get("hidden") else row["name"] for row in state["leaderboard"]], state
+
+    names, state = shown()
+    assert names == [None] * 4 and state["reveal"]["next_rank"] == 4
+    # Hidden rows carry nothing a display could read.
+    assert all(row == {"hidden": True} for row in state["leaderboard"])
+
+    reveal = lambda action: quiz.post(host, "/quiz/api/host/display/reveal", {"action": action})
+    assert reveal("next").json()["next_rank"] == 2
+    assert shown()[0] == [None, None, None, "Sample Team D"]
+    # B and C are level, so they come out together.
+    assert reveal("next").json() == {"revealed": 3, "total": 4, "next_rank": 1}
+    assert shown()[0] == [None, "Sample Team B", "Sample Team C", "Sample Team D"]
+    reveal("next")
+    assert shown()[0][0] == "Sample Team A"
+    assert reveal("next").status_code == 409
+
+    assert reveal("hide").json()["revealed"] == 0
+    assert reveal("all").json()["revealed"] == 4
+    assert host.get("/quiz/api/host/state").json()["final_reveal"]["revealed"] == 4
+    # Showing the final standings again starts from hidden.
+    quiz.post(host, "/quiz/api/host/display", {"final": False})
+    assert display.get("/quiz/api/display/state").json()["mode"] == "leaderboard"
+    quiz.post(host, "/quiz/api/host/display", {"final": True})
+    assert shown()[0] == [None] * 4
+    assert reveal("sideways").status_code == 400

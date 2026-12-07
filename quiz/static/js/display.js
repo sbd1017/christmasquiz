@@ -4,6 +4,7 @@ import { Live, api, debounce, el, pts } from './common.js';
 const app = document.getElementById('display-app');
 let shownSnapshot = null;
 let lastOrder = null;   // team names in the order last shown, for the reorder transition
+let revealedNames = new Set();   // final standings rows already on screen
 
 function movement(m) {
   if (m === null || m === undefined) return el('td', { class: 'move' }, '');
@@ -13,7 +14,14 @@ function movement(m) {
 }
 
 function board(data, heading) {
-  const rows = data.leaderboard.map((row, i) => el('tr', { class: i === 0 ? 'first' : '', 'data-name': row.name },
+  const rows = data.leaderboard.map((row, i) => row.hidden
+    ? el('tr', { class: 'hidden-row', 'aria-hidden': 'true' },
+      el('td', { class: 'rank' }, '?'), el('td', {}, ''), el('td', {}, ''), el('td', {}, ''), el('td', {}, ''))
+    : el('tr', {
+      class: [i === 0 ? 'first' : '', data.mode === 'final' && !revealedNames.has(row.name) ? 'revealed-now' : '']
+        .filter(Boolean).join(' '),
+      'data-name': row.name,
+    },
     el('td', { class: 'rank' }, row.rank),
     el('td', {}, row.name),
     el('td', { class: 'num' }, row.round_points === null ? '' : pts(row.round_points)),
@@ -22,9 +30,9 @@ function board(data, heading) {
   return [
     el('h2', {}, heading),
     el('table', { class: 'board' },
-      el('thead', {}, el('tr', {}, el('th', {}, 'Rank'), el('th', {}, 'Team'),
+      el('thead', {}, el('tr', {}, el('th', { class: 'rank' }, 'Rank'), el('th', {}, 'Team'),
         el('th', { class: 'num' }, data.snapshot.counts_in_total ? data.snapshot.round_title : ''),
-        el('th', { class: 'num' }, 'Total'), el('th', {}, 'Move'))),
+        el('th', { class: 'num' }, 'Total'), el('th', { class: 'move' }, 'Move'))),
       el('tbody', {}, ...rows)),
   ];
 }
@@ -63,7 +71,12 @@ function render(data) {
   const isBoard = data.mode === 'final' || data.mode === 'leaderboard';
   const changed = data.snapshot && data.snapshot.id !== shownSnapshot;
   app.replaceChildren(...nodes);
-  if (isBoard) {
+  revealedNames = new Set(data.mode === 'final' ? data.leaderboard.filter(r => !r.hidden).map(r => r.name) : []);
+  if (data.mode === 'final') {
+    // The final standings are revealed place by place, so rows appear rather than slide.
+    shownSnapshot = data.snapshot.id;
+    lastOrder = null;
+  } else if (isBoard) {
     // Only a newly published leaderboard moves; a plain refresh shows it still.
     if (changed && lastOrder) animateFrom(lastOrder);
     shownSnapshot = data.snapshot.id;

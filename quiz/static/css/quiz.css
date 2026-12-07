@@ -215,21 +215,27 @@ dialog::backdrop { background: rgba(31, 26, 30, .55); }
 .display-message { margin: auto 0; font-size: 6vh; font-weight: 700; line-height: 1.15; }
 .display-sub { font-size: 3vh; color: #f3d6e6; margin-top: 2vh; }
 .display h2 { font-size: 5vh; margin: 0 0 2.5vh; }
-.board { width: 100%; border-collapse: collapse; font-size: 3.2vh; }
+.board { width: 100%; border-collapse: collapse; font-size: 3.2vh; table-layout: fixed; }
+.board th.num { width: 20vw; }   /* fixed columns: rows revealed one by one don't shift the table */
 .board th { color: #f3d6e6; font-size: 2.2vh; border-bottom: 2px solid var(--plum-soft); padding: 1vh 1vw; }
 .board td { border-bottom: 1px solid var(--plum-soft); padding: 1.1vh 1vw; }
 .board tr.first td { color: var(--white); font-weight: 700; }
 .board .rank { width: 8vw; font-weight: 700; }
 .board .move { width: 10vw; font-size: 2.6vh; }
+.board th.move { font-size: 2.2vh; }
 .move.up { color: #8fe3a6; }
 .move.down { color: #ffb3c7; }
 .board tbody tr { transition: transform .7s ease; }
+.board tr.hidden-row td { color: #c9a9bf; background: rgba(255, 255, 255, .05); }
+.board tr.revealed-now { animation: reveal-row .9s ease both; }
+@keyframes reveal-row { from { opacity: 0; transform: translateX(-3vw); } to { opacity: 1; transform: none; } }
 .display-conn { position: fixed; right: 1vw; bottom: 1vh; width: .8vh; height: .8vh; border-radius: 50%;
   background: transparent; }
 .display-conn[data-state="reconnecting"], .display-conn[data-state="offline"] { background: #ffb3c7; }
 
 @media (prefers-reduced-motion: reduce) {
   .board tbody tr { transition: none; }
+  .board tr.revealed-now { animation: none; }
 }
 
 @media (max-width: 760px) {

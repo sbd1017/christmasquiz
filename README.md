@@ -21,6 +21,8 @@ Live at `https://mubar.uk/quiz` (a Raspberry Pi 5 behind Cloudflare Tunnel).
   always comes from the session.
 - **Scores**: marks are drafts until the host publishes a round. Publishing writes a snapshot (each
   team's marks and the leaderboard); teams and the display read only snapshots.
+- **Final reveal**: with the display on final standings, every place starts hidden and the host page
+  reveals them one at a time from last place to the winner (teams level on points come out together).
 
 ```
 quiz/app.py         app factory, headers, health        quiz/game.py     rounds, answers, marking, publishing

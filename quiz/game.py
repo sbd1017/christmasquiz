@@ -415,4 +415,37 @@ def reset_quiz(conn, actor="host"):
         conn.execute(f"DELETE FROM {table}")
     conn.execute("UPDATE rounds SET state = 'WAITING', opened_at = NULL, locked_at = NULL, published_at = NULL")
     db.set_setting(conn, "display_final", 0)
+    db.set_setting(conn, "final_revealed", 0)
     audit(conn, actor, "reset quiz")
+
+
+def final_reveal(conn) -> dict:
+    """How far the final standings have been revealed on the display, from last place upwards."""
+    snap = latest_snapshot(conn)
+    board = snap["leaderboard"] if snap else []
+    total = len(board)
+    revealed = min(int(db.get_settings(conn).get("final_revealed", "0") or 0), total)
+    next_rank = board[total - revealed - 1]["rank"] if revealed < total else None
+    return {"revealed": revealed, "total": total, "next_rank": next_rank}
+
+
+def reveal_final(conn, action, actor="host") -> dict:
+    """Reveal the next place (teams level on points come out together), all of them, or none."""
+    snap = latest_snapshot(conn)
+    if snap is None:
+        raise Conflict("Publish a round first: there are no standings to reveal")
+    board = snap["leaderboard"]
+    state = final_reveal(conn)
+    if action == "next":
+        if state["next_rank"] is None:
+            raise Conflict("Every place has already been revealed")
+        revealed = state["revealed"] + sum(1 for row in board if row["rank"] == state["next_rank"])
+    elif action == "all":
+        revealed = len(board)
+    elif action == "hide":
+        revealed = 0
+    else:
+        raise QuizError("Unknown reveal action")
+    db.set_setting(conn, "final_revealed", revealed)
+    audit(conn, actor, {"next": "reveal next place", "all": "reveal all places", "hide": "hide final standings"}[action])
+    return final_reveal(conn)
