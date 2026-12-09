@@ -207,40 +207,80 @@ def test_blank_text_answers_score_zero_automatically(quiz):
     assert quiz.post(scorer, f"/quiz/api/scorer/rounds/{rid}/teams/{tid}/marked", {"marked": True}).status_code == 200
 
 
-def test_final_standings_are_revealed_from_last_place(quiz):
-    host, scorer, display = quiz.role("host"), quiz.role("scorer"), quiz.role("display")
+def only_films_and_tiebreaker(quiz, teams=("sample-team-a", "sample-team-b", "sample-team-c")):
+    """A short quiz: Film Posters, then the tie-breaker; only the given teams take part."""
+    conn = quiz.conn()
+    conn.execute("UPDATE rounds SET enabled = 0 WHERE title NOT IN (?, 'Tie-breaker')", (FILMS,))
+    conn.execute(f"UPDATE teams SET active = 0 WHERE slug NOT IN ({','.join('?' * len(teams))})", teams)
+    conn.close()
+
+
+def publish_films(quiz, marks):
+    host, scorer = quiz.role("host"), quiz.role("scorer")
     rid, comps = run_round(quiz, host, FILMS, {})
-    for slug, p in (("sample-team-a", 1), ("sample-team-b", 0.5), ("sample-team-c", 0.5), ("sample-team-d", 0)):
+    for slug, p in marks.items():
         mark_all(quiz, scorer, rid, comps, slug, p)
-    quiz.post(host, f"/quiz/api/host/rounds/{rid}/publish", {"confirm": True})
+    return quiz.post(host, f"/quiz/api/host/rounds/{rid}/publish", {"confirm": True}).json()
+
+
+def test_final_standings_come_up_by_themselves_after_the_last_round(quiz):
+    only_films_and_tiebreaker(quiz)
+    display, team = quiz.role("display"), quiz.team("sample-team-a")
+    # No tie, so the tie-breaker isn't needed: the last counting round brings up the final standings.
+    assert publish_films(quiz, {"sample-team-a": 1, "sample-team-b": 0.5, "sample-team-c": 0})["final"] is True
+    state = display.get("/quiz/api/display/state").json()
+    assert state["mode"] == "final"
+    assert [r["name"] for r in state["leaderboard"]] == ["Sample Team A", "Sample Team B", "Sample Team C"]
+    assert [r["mascot"] for r in state["leaderboard"]] == ["santa", "elf", "mcclane"]
+    final = state["final"]
+    assert final["running"] and [s["rank"] for s in final["steps"]] == [3, 2, 1]
+    assert [s["at"] for s in final["steps"]] == [2500, 6000, 10500] and final["done_at"] == 13500
+    # Team pages hold back positions until the winner is on the screen.
+    team_state = team.get("/quiz/api/team/state").json()
+    assert team_state["standing"] is None and 0 < team_state["standing_held_ms"] <= 13500
+    conn = quiz.conn()
+    conn.execute("UPDATE settings SET value = '2026-12-01T12:00:00.000+00:00' WHERE key = 'final_at'")
+    conn.close()
+    assert display.get("/quiz/api/display/state").json()["final"]["running"] is False
+    assert team.get("/quiz/api/team/state").json()["standing"]["rank"] == 1
+
+
+def test_a_tie_waits_for_the_tiebreaker(quiz):
+    only_films_and_tiebreaker(quiz)
+    host, display = quiz.role("host"), quiz.role("display")
+    assert publish_films(quiz, {"sample-team-a": 1, "sample-team-b": 0.5, "sample-team-c": 0.5})["final"] is False
+    assert display.get("/quiz/api/display/state").json()["mode"] == "leaderboard"
+    rid, comps = run_round(quiz, host, "Tie-breaker", {"sample-team-b": {0: "360"}, "sample-team-c": {0: "300"}})
+    res = quiz.post(host, f"/quiz/api/host/rounds/{rid}/publish", {"confirm": True, "allow_unmarked": True}).json()
+    assert res["final"] is True
+    state = display.get("/quiz/api/display/state").json()
+    assert state["mode"] == "final" and [r["rank"] for r in state["leaderboard"]] == [1, 2, 3]
+
+
+def test_level_teams_share_a_podium_step():
+    from quiz.game import final_plan
+    plan = final_plan([{"rank": 1}, {"rank": 2}, {"rank": 2}, {"rank": 4}])
+    assert plan["steps"] == [{"rank": 2, "at": 2500}, {"rank": 1, "at": 7000}] and plan["done_at"] == 10000
+
+
+def test_host_can_show_and_hide_the_final_standings(quiz):
+    only_films_and_tiebreaker(quiz)
+    host, display = quiz.role("host"), quiz.role("display")
+    publish_films(quiz, {"sample-team-a": 1, "sample-team-b": 0.5, "sample-team-c": 0.5})
     quiz.post(host, "/quiz/api/host/display", {"final": True})
-
-    def shown():
-        state = display.get("/quiz/api/display/state").json()
-        assert state["mode"] == "final"
-        return [None if row.get("hidden") else row["name"] for row in state["leaderboard"]], state
-
-    names, state = shown()
-    assert names == [None] * 4 and state["reveal"]["next_rank"] == 4
-    # Hidden rows carry nothing a display could read.
-    assert all(row == {"hidden": True} for row in state["leaderboard"])
-
-    reveal = lambda action: quiz.post(host, "/quiz/api/host/display/reveal", {"action": action})
-    assert reveal("next").json()["next_rank"] == 2
-    assert shown()[0] == [None, None, None, "Sample Team D"]
-    # B and C are level, so they come out together.
-    assert reveal("next").json() == {"revealed": 3, "total": 4, "next_rank": 1}
-    assert shown()[0] == [None, "Sample Team B", "Sample Team C", "Sample Team D"]
-    reveal("next")
-    assert shown()[0][0] == "Sample Team A"
-    assert reveal("next").status_code == 409
-
-    assert reveal("hide").json()["revealed"] == 0
-    assert reveal("all").json()["revealed"] == 4
-    assert host.get("/quiz/api/host/state").json()["final_reveal"]["revealed"] == 4
-    # Showing the final standings again starts from hidden.
+    assert display.get("/quiz/api/display/state").json()["mode"] == "final"
+    assert host.get("/quiz/api/host/state").json()["final"]["running"] is True
     quiz.post(host, "/quiz/api/host/display", {"final": False})
     assert display.get("/quiz/api/display/state").json()["mode"] == "leaderboard"
-    quiz.post(host, "/quiz/api/host/display", {"final": True})
-    assert shown()[0] == [None] * 4
-    assert reveal("sideways").status_code == 400
+    assert host.get("/quiz/api/host/state").json()["final"] is None
+
+
+def test_host_picks_each_team_character(quiz):
+    host = quiz.role("host")
+    tid = quiz.team_id("sample-team-a")
+    assert quiz.post(host, f"/quiz/api/admin/teams/{tid}", {"mascot": "mcclane"}).status_code == 200
+    assert quiz.post(host, f"/quiz/api/admin/teams/{tid}", {"mascot": "grinch"}).status_code == 400
+    teams = host.get("/quiz/api/admin/content").json()["teams"]
+    assert [t["mascot"] for t in teams][:3] == ["mcclane", "elf", "mcclane"]
+    exported = host.get("/quiz/api/admin/export.json").json()
+    assert exported["teams"][0]["mascot"] == "mcclane" and "mascot" not in exported["teams"][1]

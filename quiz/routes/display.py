@@ -3,6 +3,7 @@
 from fastapi import APIRouter, Depends, Request
 
 from .. import db, game
+from ..content import team_mascots
 from ..deps import get_conn, require
 
 router = APIRouter()
@@ -15,16 +16,15 @@ def display_state(conn) -> dict:
     snap = game.latest_snapshot(conn)
     board = None
     if snap:
-        board = [{k: row.get(k) for k in ("rank", "name", "round_points", "total", "movement")}
+        mascots = team_mascots(conn)
+        board = [{**{k: row.get(k) for k in ("rank", "name", "round_points", "total", "movement")},
+                  "mascot": mascots.get(row["team_id"], "santa")}
                  for row in snap["leaderboard"]]
     open_rounds = [r["title"] for r in rounds if r["state"] == "OPEN"]
     checking = [r["title"] for r in rounds if r["state"] in ("LOCKED", "SCORING")]
-    reveal = None
-    if settings["display_final"] == "1" and board:
+    final = game.final_state(conn) if board else None
+    if final:
         mode = "final"
-        reveal = game.final_reveal(conn)
-        hidden = reveal["total"] - reveal["revealed"]
-        board = [{"hidden": True} for _ in board[:hidden]] + board[hidden:]
     elif open_rounds:
         mode = "in_progress"
     elif checking:
@@ -42,7 +42,7 @@ def display_state(conn) -> dict:
         "snapshot": {"id": snap["id"], "round_title": snap["round_title"],
                      "counts_in_total": snap.get("counts_in_total", True)} if snap else None,
         "leaderboard": board,
-        "reveal": reveal,
+        "final": final,
     }
 
 

@@ -13,7 +13,7 @@ DEFAULT_SETTINGS = {
     "event_enabled": "0",
     "show_question_text": "0",
     "display_final": "0",
-    "final_revealed": "0",   # final standings rows shown so far, counted from last place
+    "final_at": "",   # when the final standings started their reveal on the display
     "closed_text": "The quiz is not currently open",
     "team_waiting_text": "Waiting for the host to open the next round",
     "display_waiting_text": "Waiting for the quiz to start",

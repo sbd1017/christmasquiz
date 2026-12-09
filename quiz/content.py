@@ -13,6 +13,10 @@ from .security import generate_pin, hash_secret
 FORMAT = "christmasquiz/1"
 QUESTION_TYPES = ("text", "multi_text", "fact_fiction", "tiebreaker")
 FACT_FICTION = ("FACT", "FICTION")
+# Characters that stand on the scoreboard podium, one per team. Teams without a choice take them in turn.
+MASCOTS = {"santa": "Father Christmas", "elf": "Elf", "mcclane": "John McClane"}
+Mascot = Literal["santa", "elf", "mcclane"]
+
 SLUG_RE = r"^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$"
 
 
@@ -120,6 +124,8 @@ class Team(BaseModel):
     active: bool = True
     pin: Optional[str] = Field(default=None, pattern=r"^\d{4,8}$",
                                description="4-8 digits. Leave out to keep a team's PIN or have one generated.")
+    mascot: Optional[Mascot] = Field(default=None, description="Podium character: " + ", ".join(
+        f"{k} ({v})" for k, v in MASCOTS.items()) + ". Leave out to keep the current one or use the default.")
 
     @field_validator("name")
     @classmethod
@@ -206,11 +212,12 @@ def import_config(conn, cfg: QuizConfig, clear_results=False) -> dict:
     db.set_setting(conn, "team_waiting_text", cfg.settings.team_waiting_text)
     db.set_setting(conn, "display_waiting_text", cfg.settings.display_waiting_text)
     db.set_setting(conn, "display_final", 0)
-    db.set_setting(conn, "final_revealed", 0)
+    db.set_setting(conn, "final_at", "")
 
     new_pins = {}
     if cfg.teams is not None:
         old = {r["slug"]: r["pin_hash"] for r in conn.execute("SELECT slug, pin_hash FROM teams")}
+        old_mascots = {r["slug"]: r["mascot"] for r in conn.execute("SELECT slug, mascot FROM teams")}
         conn.execute("DELETE FROM teams")
         for pos, team in enumerate(cfg.teams, 1):
             slug = team.slug or slugify(team.name)
@@ -222,8 +229,9 @@ def import_config(conn, cfg: QuizConfig, clear_results=False) -> dict:
                 pin = generate_pin()
                 new_pins[slug] = {"name": team.name, "pin": pin}
                 pin_hash = hash_secret(pin)
-            conn.execute("INSERT INTO teams (slug, name, pin_hash, active, position, created_at) "
-                         "VALUES (?, ?, ?, ?, ?, ?)", (slug, team.name, pin_hash, int(team.active), pos, db.now()))
+            conn.execute("INSERT INTO teams (slug, name, pin_hash, active, position, created_at, mascot) "
+                         "VALUES (?, ?, ?, ?, ?, ?, ?)", (slug, team.name, pin_hash, int(team.active), pos, db.now(),
+                                                         team.mascot or old_mascots.get(slug)))
 
     for pos, rnd in enumerate(cfg.rounds, 1):
         cur = conn.execute("INSERT INTO rounds (position, title, enabled, counts_in_total) VALUES (?, ?, ?, ?)",
@@ -255,7 +263,8 @@ def export_config(conn) -> dict:
             "team_waiting_text": settings["team_waiting_text"],
             "display_waiting_text": settings["display_waiting_text"],
         },
-        "teams": [{"name": t["name"], "slug": t["slug"], "active": bool(t["active"])}
+        "teams": [{"name": t["name"], "slug": t["slug"], "active": bool(t["active"]),
+                   **({"mascot": t["mascot"]} if t["mascot"] else {})}
                   for t in conn.execute("SELECT * FROM teams ORDER BY position")],
         "rounds": [{
             "title": r["title"], "enabled": r["enabled"], "counts_in_total": r["counts_in_total"],
@@ -436,9 +445,20 @@ def create_team(conn, name, slug=None, pin=None) -> tuple:
     return team_id, pin
 
 
-def update_team(conn, team_id, name=None, active=None):
+def team_mascots(conn) -> dict:
+    """Every team's podium character: its own choice, or the default for its place in the list."""
+    order = list(MASCOTS)
+    return {t["id"]: t["mascot"] if t["mascot"] in MASCOTS else order[i % len(order)]
+            for i, t in enumerate(conn.execute("SELECT id, mascot FROM teams ORDER BY position"))}
+
+
+def update_team(conn, team_id, name=None, active=None, mascot=None):
     if conn.execute("SELECT 1 FROM teams WHERE id = ?", (team_id,)).fetchone() is None:
         raise NotFound("No such team")
+    if mascot is not None:
+        if mascot not in MASCOTS:
+            raise QuizError("Unknown character")
+        conn.execute("UPDATE teams SET mascot = ? WHERE id = ?", (mascot, team_id))
     if name is not None:
         name = Team(name=name).name
         conn.execute("UPDATE teams SET name = ? WHERE id = ?", (name, team_id))

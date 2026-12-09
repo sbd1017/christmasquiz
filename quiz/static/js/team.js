@@ -210,8 +210,8 @@ function render() {
   }
   for (const round of state.rounds) applyAnswers(round);
   // Rebuild the page only when its shape changes, so typing and focus aren't disturbed.
-  const key = JSON.stringify(state.rounds.map(r => [r.id, r.state, r.editable, r.label, !!r.result,
-    r.questions.map(q => [q.id, q.prompt, q.components.map(c => [c.id, c.label])])]));
+  const key = JSON.stringify([state.standing, !!state.standing_held_ms, state.rounds.map(r => [r.id, r.state, r.editable, r.label, !!r.result,
+    r.questions.map(q => [q.id, q.prompt, q.components.map(c => [c.id, c.label])])])]);
   if (key !== layoutKey) {
     layoutKey = key;
     const focused = document.activeElement && document.activeElement.id;
@@ -221,6 +221,8 @@ function render() {
     if (state.standing) {
       nodes.push(el('p', { class: 'notice' },
         `Position ${state.standing.rank} of ${state.standing.teams} · ${pts(state.standing.total)} points`));
+    } else if (state.standing_held_ms) {
+      nodes.push(el('p', { class: 'notice' }, 'Eyes on the big screen: the final standings are being revealed'));
     }
     if (!state.rounds.some(r => r.editable)) nodes.push(el('div', { class: 'panel waiting' }, state.waiting_text));
     for (const round of current) nodes.push(el('section', { class: 'panel' }, ...renderRound(round)));
@@ -243,11 +245,15 @@ function render() {
   updateSaveStatus();
 }
 
+let heldTimer = null;
 async function loadState() {
   try {
     const data = await api('/api/team/state');
     state = data;
     render();
+    // Positions are held back while the display reveals the final standings; fetch them when it ends.
+    clearTimeout(heldTimer);
+    if (data.standing_held_ms) heldTimer = setTimeout(loadState, data.standing_held_ms + 500);
     return data;
   } catch (err) {
     if (err.status === 401) location.reload();

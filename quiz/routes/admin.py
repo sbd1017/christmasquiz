@@ -32,11 +32,13 @@ def get_content(session=Depends(host_only), conn=Depends(get_conn)):
     rounds = content.load_content(conn)
     for r in rounds:
         r["structure_editable"] = content.structure_editable(conn, r["id"])
+    mascots = content.team_mascots(conn)
     return {
         "settings": {k: settings[k] for k in ("title", "show_question_text", "closed_text", "team_waiting_text",
                                               "display_waiting_text")},
-        "teams": [{**dict(t), "has_pin": bool(t["pin_hash"]), "pin_hash": None}
+        "teams": [{**dict(t), "has_pin": bool(t["pin_hash"]), "pin_hash": None, "mascot": mascots[t["id"]]}
                   for t in conn.execute("SELECT * FROM teams ORDER BY position")],
+        "mascots": content.MASCOTS,
         "rounds": rounds,
         "has_results": content.has_results(conn),
     }
@@ -75,12 +77,14 @@ def create_team(request: Request, name: str = Body(max_length=60), slug: str = B
 
 @router.post("/teams/{team_id}")
 def update_team(team_id: int, request: Request, name: str = Body(default=None, max_length=60),
-                active: bool = Body(default=None), session=Depends(host_only), conn=Depends(get_conn)):
+                active: bool = Body(default=None), mascot: str = Body(default=None, max_length=20),
+                session=Depends(host_only), conn=Depends(get_conn)):
     try:
         with db.transaction(conn):
-            content.update_team(conn, team_id, name, active)
+            content.update_team(conn, team_id, name, active, mascot)
             game.audit(conn, "host", "edit team", team_id=team_id,
-                       detail=", ".join(f for f, v in (("name", name), ("active", active)) if v is not None))
+                       detail=", ".join(f for f, v in (("name", name), ("active", active), ("character", mascot))
+                                        if v is not None))
     except ValidationError as exc:
         raise HTTPException(400, "; ".join(content.validation_errors(exc))) from None
     _changed(request)

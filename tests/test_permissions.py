@@ -13,7 +13,6 @@ STATIC = Path(__file__).resolve().parent.parent / "quiz" / "static"
 HOST_ACTIONS = [
     ("/quiz/api/host/event", {"enabled": True}),
     ("/quiz/api/host/display", {"final": True}),
-    ("/quiz/api/host/display/reveal", {"action": "next"}),
     ("/quiz/api/host/rounds/1/open", {}),
     ("/quiz/api/host/rounds/1/lock", {"confirm": True}),
     ("/quiz/api/host/rounds/1/publish", {"confirm": True, "allow_unmarked": True}),

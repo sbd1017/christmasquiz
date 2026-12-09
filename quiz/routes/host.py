@@ -56,7 +56,7 @@ def host_state(conn, hub, backup_dir) -> dict:
         "title": settings["title"],
         "event_enabled": settings["event_enabled"] == "1",
         "display_final": settings["display_final"] == "1",
-        "final_reveal": game.final_reveal(conn),
+        "final": game.final_state(conn),
         "show_question_text": settings["show_question_text"] == "1",
         "teams": [{**t, "devices": devices.get(t["id"], 0)} for t in teams],
         "rounds": rounds,
@@ -86,21 +86,16 @@ def set_event(request: Request, enabled: bool = Body(embed=True), session=Depend
 @router.post("/api/host/display")
 def set_display(request: Request, final: bool = Body(embed=True), session=Depends(host_only),
                 conn=Depends(get_conn)):
+    """Show the final standings now (their reveal plays from the start) or go back to round standings."""
     with db.transaction(conn):
-        db.set_setting(conn, "display_final", int(final))
-        db.set_setting(conn, "final_revealed", 0)   # final standings start hidden and are revealed place by place
-        game.audit(conn, "host", "show final standings" if final else "show round standings")
-    request.app.state.hub.publish({"display", "host"}, {"type": "state"})
+        if final:
+            if game.latest_snapshot(conn) is None:
+                raise HTTPException(409, "Publish a round first: there are no standings to show")
+            game.start_final(conn)
+        else:
+            game.stop_final(conn)
+    request.app.state.hub.publish(EVERYONE, {"type": "state"})
     return {"ok": True}
-
-
-@router.post("/api/host/display/reveal")
-def reveal(request: Request, action: str = Body(embed=True, max_length=10), session=Depends(host_only),
-           conn=Depends(get_conn)):
-    with db.transaction(conn):
-        result = game.reveal_final(conn, action)
-    request.app.state.hub.publish({"display", "host"}, {"type": "state"})
-    return result
 
 
 @router.post("/api/host/rounds/{round_id}/{action}")

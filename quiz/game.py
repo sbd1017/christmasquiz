@@ -2,6 +2,7 @@
 
 import json
 import math
+from datetime import datetime, timezone
 
 from . import db
 from .content import FACT_FICTION
@@ -406,7 +407,10 @@ def publish_round(conn, round_id, allow_unmarked=False, actor="host") -> dict:
     conn.execute("UPDATE rounds SET state = 'PUBLISHED', published_at = ? WHERE id = ?", (published_at, round_id))
     audit(conn, actor, "publish scores" if first else "republish scores", round_id=round_id,
           detail=rnd["title"] + (f" (unmarked: {', '.join(unmarked)})" if unmarked else ""))
-    return {"snapshot_id": snap_id, "unmarked": unmarked}
+    final = db.get_settings(conn)["display_final"] != "1" and final_ready(conn)
+    if final:
+        start_final(conn, actor, detail="automatically, after the last round was published")
+    return {"snapshot_id": snap_id, "unmarked": unmarked, "final": final}
 
 
 def reset_quiz(conn, actor="host"):
@@ -415,37 +419,79 @@ def reset_quiz(conn, actor="host"):
         conn.execute(f"DELETE FROM {table}")
     conn.execute("UPDATE rounds SET state = 'WAITING', opened_at = NULL, locked_at = NULL, published_at = NULL")
     db.set_setting(conn, "display_final", 0)
-    db.set_setting(conn, "final_revealed", 0)
+    db.set_setting(conn, "final_at", "")
     audit(conn, actor, "reset quiz")
 
 
-def final_reveal(conn) -> dict:
-    """How far the final standings have been revealed on the display, from last place upwards."""
-    snap = latest_snapshot(conn)
-    board = snap["leaderboard"] if snap else []
-    total = len(board)
-    revealed = min(int(db.get_settings(conn).get("final_revealed", "0") or 0), total)
-    next_rank = board[total - revealed - 1]["rank"] if revealed < total else None
-    return {"revealed": revealed, "total": total, "next_rank": next_rank}
+# ---- final standings ---------------------------------------------------------------------------
+# When the last round is published the display reveals the final standings by itself: teams below the
+# podium first, then the podium from third place up, the winner last with the trophy. Times are
+# milliseconds from the start; the display follows this plan, and team pages hold back positions
+# until it ends so a phone doesn't give the winner away first.
+
+PODIUM_PLACES = 3
+FINAL_OTHERS_AT = 1200       # teams below the podium
+FINAL_FIRST_STEP_AT = 2500   # lowest podium place
+FINAL_STEP_GAP = 3500        # between podium places
+FINAL_WINNER_PAUSE = 1000    # extra suspense before the winner
+FINAL_SETTLE = 3000          # trophy and winner's name after the winner lands
 
 
-def reveal_final(conn, action, actor="host") -> dict:
-    """Reveal the next place (teams level on points come out together), all of them, or none."""
+def final_plan(board) -> dict:
+    """When each podium place appears, and when the whole reveal is over."""
+    ranks = []
+    for row in board[:PODIUM_PLACES]:
+        if row["rank"] not in ranks:
+            ranks.append(row["rank"])
+    steps, at = [], FINAL_FIRST_STEP_AT
+    for i, rank in enumerate(reversed(ranks)):
+        if i and rank == ranks[0]:
+            at += FINAL_WINNER_PAUSE
+        steps.append({"rank": rank, "at": at})
+        at += FINAL_STEP_GAP
+    done = (steps[-1]["at"] if steps else 0) + FINAL_SETTLE
+    return {"others_at": FINAL_OTHERS_AT, "steps": steps, "done_at": done}
+
+
+def final_state(conn):
+    """None unless the display shows the final standings; else the plan and how far into it we are."""
+    settings = db.get_settings(conn)
     snap = latest_snapshot(conn)
-    if snap is None:
-        raise Conflict("Publish a round first: there are no standings to reveal")
-    board = snap["leaderboard"]
-    state = final_reveal(conn)
-    if action == "next":
-        if state["next_rank"] is None:
-            raise Conflict("Every place has already been revealed")
-        revealed = state["revealed"] + sum(1 for row in board if row["rank"] == state["next_rank"])
-    elif action == "all":
-        revealed = len(board)
-    elif action == "hide":
-        revealed = 0
-    else:
-        raise QuizError("Unknown reveal action")
-    db.set_setting(conn, "final_revealed", revealed)
-    audit(conn, actor, {"next": "reveal next place", "all": "reveal all places", "hide": "hide final standings"}[action])
-    return final_reveal(conn)
+    if settings.get("display_final") != "1" or snap is None:
+        return None
+    plan = final_plan(snap["leaderboard"])
+    try:
+        started = datetime.fromisoformat(settings.get("final_at") or "")
+        elapsed = int((datetime.now(timezone.utc) - started).total_seconds() * 1000)
+    except ValueError:
+        elapsed = plan["done_at"]   # no start time: show the finished result
+    return {**plan, "started": settings.get("final_at") or "", "elapsed": max(elapsed, 0),
+            "running": 0 <= elapsed < plan["done_at"]}
+
+
+def final_ready(conn) -> bool:
+    """Every counting round is published, and so is the tie-breaker unless the standings have no tie."""
+    rounds = conn.execute("SELECT id, state, counts_in_total FROM rounds WHERE enabled = 1").fetchall()
+    done = ("PUBLISHED", "FINISHED")
+    if not any(r["state"] in done for r in rounds):
+        return False
+    if any(r["counts_in_total"] and r["state"] not in done for r in rounds):
+        return False
+    tb = tiebreak_component(conn)
+    tb_round = next((r for r in rounds if tb and r["id"] == tb["round_id"]), None)
+    if tb_round is None or tb_round["state"] in done:
+        return True
+    ranks = [row["rank"] for row in latest_snapshot(conn)["leaderboard"]]
+    return len(ranks) == len(set(ranks))
+
+
+def start_final(conn, actor="host", detail=""):
+    db.set_setting(conn, "display_final", 1)
+    db.set_setting(conn, "final_at", db.now())
+    audit(conn, actor, "show final standings", detail=detail)
+
+
+def stop_final(conn, actor="host"):
+    db.set_setting(conn, "display_final", 0)
+    db.set_setting(conn, "final_at", "")
+    audit(conn, actor, "show round standings")

@@ -226,19 +226,58 @@ dialog::backdrop { background: rgba(31, 26, 30, .55); }
 .move.up { color: #8fe3a6; }
 .move.down { color: #ffb3c7; }
 .board tbody tr { transition: transform .7s ease; }
-.board tr.hidden-row td { color: #c9a9bf; background: rgba(255, 255, 255, .05); }
-.board tr.revealed-now { animation: reveal-row .9s ease both; }
-@keyframes reveal-row { from { opacity: 0; transform: translateX(-3vw); } to { opacity: 1; transform: none; } }
 .display-conn { position: fixed; right: 1vw; bottom: 1vh; width: .8vh; height: .8vh; border-radius: 50%;
   background: transparent; }
 .display-conn[data-state="reconnecting"], .display-conn[data-state="offline"] { background: #ffb3c7; }
 
-/* final standings: table on the left, trophy on the right */
-.final-layout { display: flex; gap: 4vw; align-items: flex-start; flex: 1; }
-.final-board { flex: 1 1 auto; min-width: 0; }
-.final-board .board th.num { width: 12vw; }
-.celebration { flex: 0 0 34vw; text-align: center; margin-top: 2vh; }
-.celebration .trophy { width: 100%; max-height: 56vh; overflow: visible; }
+/* standings after a round: table on the left, podium on the right */
+.board-layout { display: flex; gap: 4vw; align-items: flex-start; flex: 1; }
+.board-wrap { flex: 1 1 auto; min-width: 0; }
+.board-layout .board th.num { width: 10vw; }
+.board-layout .board .move { width: 7vw; }
+.board-layout .board .rank { width: 6vw; }
+.board-layout .podium { flex: 0 0 38vw; --figure: 30vh; --step: 1; }
+.podium-figure, .board tbody tr { transition: transform .9s cubic-bezier(.3, 1.3, .5, 1); }
+
+/* the podium: each team's character on its step, names underneath */
+.podium { --figure: 42vh; --step: 1.35; }
+.podium-stands, .podium-labels { display: flex; justify-content: center; gap: 1vw; }
+.podium-stands { align-items: flex-end; }
+.podium-stand, .podium-label { flex: 0 1 12vw; min-width: 0; text-align: center; }
+.final-stage .podium-stand, .final-stage .podium-label { flex-basis: 17vw; }
+.final-stage .podium-name { font-size: 3vh; }
+.final-stage .podium-points { font-size: 2.4vh; }
+.podium-figure { display: flex; justify-content: center; }
+.podium-figure .mascot { height: var(--figure); width: auto; overflow: visible; margin-bottom: -.6vh;
+  filter: drop-shadow(0 .8vh .6vh rgba(0, 0, 0, .35)); }
+.podium-step { display: flex; align-items: flex-start; justify-content: center; border-radius: .6vh .6vh 0 0;
+  font-weight: 800; color: var(--plum); box-shadow: inset 0 .8vh 0 rgba(255, 255, 255, .35); }
+.podium-step span { font-size: calc(4.5vh * var(--step)); margin-top: 1vh; }
+.rank-1 .podium-step { height: calc(15vh * var(--step)); background: #f2c14e; }
+.rank-2 .podium-step { height: calc(10vh * var(--step)); background: #cfd3dc; }
+.rank-3 .podium-step { height: calc(6.5vh * var(--step)); background: #d79a62; }
+.podium-labels { border-top: .5vh solid #f3d6e6; padding-top: 1vh; }
+.podium-name { font-size: 2.6vh; font-weight: 700; margin: 0; line-height: 1.15; overflow-wrap: anywhere; }
+.podium-points { font-size: 2.2vh; margin: .4vh 0 0; color: #f3d6e6; }
+.mascot { animation: bob 3.4s ease-in-out infinite; transform-origin: 50% 100%; }
+.podium-stand:nth-child(2) .mascot { animation-delay: -1.1s; }
+.podium-stand:nth-child(3) .mascot { animation-delay: -2.2s; }
+@keyframes bob { 0%, 100% { transform: none; } 50% { transform: translateY(-.8vh) rotate(1deg); } }
+
+/* final standings: podium on the left, trophy on the right; places drop in from third to first */
+.final-layout { display: flex; gap: 3vw; align-items: flex-end; flex: 1; }
+.final-stage { flex: 1 1 auto; min-width: 0; align-self: stretch; display: flex; flex-direction: column; }
+.final-stage .podium { margin-top: auto; }
+.podium.sequence .podium-figure, .podium.sequence .podium-label, .also { opacity: 0; }
+.podium.sequence .podium-figure.shown { animation: drop-in 1.1s cubic-bezier(.25, 1.4, .5, 1) both; }
+.podium.sequence .podium-label.shown, .also.shown { animation: rise .8s ease .6s both; }
+.podium.sequence .shown.settled, .also.shown.settled { animation: none; opacity: 1; }
+.also { font-size: 2.4vh; color: #f3d6e6; margin: 2vh 0 0; display: flex; flex-wrap: wrap; gap: .5vh 3vw; justify-content: center; }
+@keyframes drop-in { from { opacity: 0; transform: translateY(-45vh); } 70% { opacity: 1; transform: translateY(1.5vh); }
+  to { opacity: 1; transform: none; } }
+.celebration { flex: 0 0 28vw; text-align: center; margin-bottom: 4vh; }
+.celebration .trophy { width: 100%; max-height: 46vh; overflow: visible; }
+.celebration.waiting .won-only, .celebration.won .wait-only { display: none; }
 .trophy .gold { fill: #f2c14e; stroke: #f2c14e; }
 .trophy path.gold[fill="none"] { fill: none; }
 .trophy .gold-dark { fill: #d99b1c; }
@@ -248,7 +287,7 @@ dialog::backdrop { background: rgba(31, 26, 30, .55); }
 .trophy .plaque { font: 700 15px "Segoe UI", Arial, sans-serif; fill: var(--plum); }
 .trophy .sparkle { fill: #fff7da; opacity: 0; transform-box: fill-box; transform-origin: center; }
 .winner-label { font-size: 3vh; margin: 2vh 0 0; color: #f3d6e6; letter-spacing: .12em; text-transform: uppercase; }
-.winner-name { font-size: 6.5vh; font-weight: 800; margin: .5vh 0 0; line-height: 1.1; }
+.winner-name { font-size: 6vh; font-weight: 800; margin: .5vh 0 0; line-height: 1.1; }
 .winner-points { font-size: 3vh; margin: 1vh 0 0; color: #f3d6e6; }
 /* waiting: a quiet outline of the trophy */
 .celebration.waiting .trophy * { fill: none; stroke: var(--plum-soft); stroke-width: 3; }
@@ -269,10 +308,10 @@ dialog::backdrop { background: rgba(31, 26, 30, .55); }
 @keyframes twinkle { 0%, 100% { opacity: 0; transform: scale(.3) rotate(0); } 50% { opacity: 1; transform: scale(1.1) rotate(45deg); } }
 
 @media (prefers-reduced-motion: reduce) {
-  .celebration .trophy, .celebration .cup, .celebration p { animation: none !important; }
+  .celebration .trophy, .celebration .cup, .celebration p, .mascot { animation: none !important; }
   .celebration.won .sparkle { animation: none; opacity: .8; }
-  .board tbody tr { transition: none; }
-  .board tr.revealed-now { animation: none; }
+  .board tbody tr, .podium-figure { transition: none; }
+  .podium.sequence .shown, .also.shown { animation: none !important; opacity: 1; }
 }
 
 @media (max-width: 760px) {

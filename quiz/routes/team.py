@@ -64,7 +64,11 @@ def team_state(conn, hub, team_id) -> dict:
             "result": result,
         })
     snap = game.latest_snapshot(conn)
-    if snap:
+    final = game.final_state(conn)
+    if final and final["running"]:
+        # The display is revealing the final standings: positions wait until the winner is on screen.
+        state["standing_held_ms"] = final["done_at"] - final["elapsed"]
+    elif snap:
         row = next((r for r in snap["leaderboard"] if r["team_id"] == team_id), None)
         if row:
             state["standing"] = {"rank": row["rank"], "total": row["total"], "teams": len(snap["leaderboard"])}

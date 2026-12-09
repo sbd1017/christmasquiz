@@ -211,6 +211,24 @@
           "default": null,
           "description": "4-8 digits. Leave out to keep a team's PIN or have one generated.",
           "title": "Pin"
+        },
+        "mascot": {
+          "anyOf": [
+            {
+              "enum": [
+                "santa",
+                "elf",
+                "mcclane"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Podium character: santa (Father Christmas), elf (Elf), mcclane (John McClane). Leave out to keep the current one or use the default.",
+          "title": "Mascot"
         }
       },
       "required": [

@@ -96,8 +96,13 @@ async function changePin(team) {
 function teamsPanel() {
   const rows = data.teams.map(t => {
     const name = input(`team-name-${t.id}`, t.name, { maxlength: '60', 'aria-label': `Name of ${t.name}` });
+    const mascot = el('select', {
+      id: `team-mascot-${t.id}`, 'aria-label': `Podium character for ${t.name}`,
+      onchange: () => run(post(`/api/admin/teams/${t.id}`, { mascot: mascot.value }), 'Character changed'),
+    }, ...Object.entries(data.mascots).map(([key, label]) => el('option', { value: key, selected: key === t.mascot }, label)));
     return el('tr', {},
       el('td', {}, name),
+      el('td', {}, mascot),
       el('td', { class: 'small' }, `${base}/team/${t.slug}`),
       el('td', {}, t.active ? el('span', { class: 'yes' }, 'Active') : el('span', { class: 'no' }, 'Disabled'),
         t.has_pin ? '' : el('div', { class: 'no small' }, 'No PIN')),
@@ -134,7 +139,7 @@ function teamsPanel() {
     pinNotice(),
     el('p', { class: 'muted small' }, 'PINs are stored only as hashes, so a forgotten PIN can’t be looked up: set a new one.'),
     el('div', { class: 'table-wrap' }, el('table', {},
-      el('thead', {}, el('tr', {}, el('th', {}, 'Name'), el('th', {}, 'Address'), el('th', {}, 'Status'), el('th', {}, 'Actions'))),
+      el('thead', {}, el('tr', {}, el('th', {}, 'Name'), el('th', {}, 'Podium character'), el('th', {}, 'Address'), el('th', {}, 'Status'), el('th', {}, 'Actions'))),
       el('tbody', {}, ...rows))),
     form);
 }
