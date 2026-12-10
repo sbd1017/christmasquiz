@@ -6,6 +6,7 @@ const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 let shownSnapshot = null;
 let lastPositions = null;   // where each team's row and character were last drawn, for the slide to new places
 let finalRun = { key: null, t0: 0 };   // the final reveal being played, and when it started on this screen's clock
+let introRun = { key: null, t0: 0 };   // the same for the character intro
 let timers = [];
 
 function art(id) {
@@ -42,12 +43,13 @@ function table(data) {
 
 const SLOT_ORDER = [1, 0, 2];
 
-function podium(board, sequence) {
+function podium(board, sequence, intro) {
   const rows = SLOT_ORDER.filter(i => board[i]).map(i => board[i]);
   const step = row => `rank-${Math.min(row.rank, 3)}`;
-  return el('div', { class: `podium${sequence ? ' sequence' : ''}` },
+  return el('div', { class: `podium${sequence ? ' sequence' : ''}${intro ? ' intro' : ''}` },
     el('div', { class: 'podium-stands' }, ...rows.map(row => el('div', { class: `podium-stand ${step(row)}` },
-      el('div', { class: 'podium-figure', 'data-rank': row.rank, 'data-flip': `fig:${row.name}` }, art(`mascot-${row.mascot}`)),
+      el('div', { class: 'podium-figure', 'data-rank': row.rank, 'data-mascot': row.mascot, 'data-flip': `fig:${row.name}` },
+        art(`mascot-${row.mascot}`)),
       el('div', { class: 'podium-step' }, el('span', {}, row.rank))))),
     el('div', { class: 'podium-labels' }, ...rows.map(row => el('div', { class: 'podium-label', 'data-rank': row.rank },
       el('p', { class: 'podium-name' }, row.name),
@@ -106,6 +108,18 @@ function playFinal(data) {
   }
 }
 
+// The first time scores are published the characters arrive one at a time, on the server's timeline.
+function playIntro(data) {
+  const intro = data.intro;
+  if (introRun.key !== intro.started) introRun = { key: intro.started, t0: performance.now() - intro.elapsed };
+  const now = performance.now() - introRun.t0;
+  for (const s of intro.steps) {
+    const run = settled => app.querySelectorAll(`.podium.intro [data-mascot="${s.mascot}"]`).forEach(n => show(n, settled));
+    if (s.at <= now) run(now - s.at > 1500);
+    else timers.push(setTimeout(() => run(false), s.at - now));
+  }
+}
+
 // ---- moving teams to their new places ----
 
 function positions() {
@@ -150,7 +164,8 @@ function render(data) {
     nodes.push(finalView(data));
   } else {
     nodes.push(el('h2', {}, `Standings after ${data.snapshot.round_title}`),
-      el('div', { class: 'board-layout' }, el('div', { class: 'board-wrap' }, table(data)), podium(data.leaderboard, false)));
+      el('div', { class: 'board-layout' }, el('div', { class: 'board-wrap' }, table(data)),
+        podium(data.leaderboard, false, Boolean(data.intro))));
   }
   app.replaceChildren(...nodes);
   if (data.mode === 'final') {
@@ -161,6 +176,7 @@ function render(data) {
     // Only a newly published leaderboard moves; a plain refresh shows it still.
     if (data.snapshot.id !== shownSnapshot) slideFrom(lastPositions);
     shownSnapshot = data.snapshot.id;
+    if (data.intro) playIntro(data);
   }
 }
 

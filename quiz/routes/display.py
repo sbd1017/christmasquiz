@@ -11,8 +11,8 @@ router = APIRouter()
 
 def display_state(conn) -> dict:
     settings = db.get_settings(conn)
-    rounds = conn.execute("SELECT id, title, state, counts_in_total FROM rounds WHERE enabled = 1 "
-                          "ORDER BY position").fetchall()
+    rounds = conn.execute("SELECT id, title, state, counts_in_total, opened_at, locked_at FROM rounds "
+                          "WHERE enabled = 1 ORDER BY position").fetchall()
     snap = game.latest_snapshot(conn)
     board = None
     if snap:
@@ -20,8 +20,11 @@ def display_state(conn) -> dict:
         board = [{**{k: row.get(k) for k in ("rank", "name", "round_points", "total", "movement")},
                   "mascot": mascots.get(row["team_id"], "santa")}
                  for row in snap["leaderboard"]]
-    open_rounds = [r["title"] for r in rounds if r["state"] == "OPEN"]
-    checking = [r["title"] for r in rounds if r["state"] in ("LOCKED", "SCORING")]
+    # Standings published after a round opened or locked are the latest news, so they stay on screen
+    # (the host may publish round 1 while round 2 is still being marked).
+    since = snap["published_at"] if snap else ""
+    open_rounds = [r["title"] for r in rounds if r["state"] == "OPEN" and (r["opened_at"] or "") > since]
+    checking = [r["title"] for r in rounds if r["state"] in ("LOCKED", "SCORING") and (r["locked_at"] or "") > since]
     final = game.final_state(conn) if board else None
     if final:
         mode = "final"
@@ -43,6 +46,8 @@ def display_state(conn) -> dict:
                      "counts_in_total": snap.get("counts_in_total", True)} if snap else None,
         "leaderboard": board,
         "final": final,
+        "intro": game.intro_state(conn, [r["mascot"] for r in board[:game.PODIUM_PLACES]])
+                 if mode == "leaderboard" else None,
     }
 
 

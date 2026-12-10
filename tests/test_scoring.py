@@ -284,3 +284,61 @@ def test_host_picks_each_team_character(quiz):
     assert [t["mascot"] for t in teams][:3] == ["mcclane", "elf", "mcclane"]
     exported = host.get("/quiz/api/admin/export.json").json()
     assert exported["teams"][0]["mascot"] == "mcclane" and "mascot" not in exported["teams"][1]
+
+
+def test_characters_are_introduced_with_the_first_published_scores(quiz):
+    only_films_and_tiebreaker(quiz)
+    host, display = quiz.role("host"), quiz.role("display")
+    # A tie, so the final standings wait for the tie-breaker and the podium shows round standings.
+    publish_films(quiz, {"sample-team-a": 1, "sample-team-b": 0.5, "sample-team-c": 0.5})
+    intro = display.get("/quiz/api/display/state").json()["intro"]
+    assert [s["mascot"] for s in intro["steps"]] == ["santa", "elf", "mcclane"]
+    assert [s["at"] for s in intro["steps"]] == [1500, 4500, 7500] and intro["done_at"] == 9000
+    started = intro["started"]
+    # Publishing again doesn't introduce them again.
+    rid = quiz.round_id(FILMS)
+    quiz.post(host, f"/quiz/api/host/rounds/{rid}/publish", {"confirm": True})
+    assert display.get("/quiz/api/display/state").json()["intro"]["started"] == started
+    # Once it's over the display shows the characters straight away.
+    conn = quiz.conn()
+    conn.execute("UPDATE settings SET value = '2026-12-01T12:00:00.000+00:00' WHERE key = 'intro_at'")
+    conn.close()
+    assert display.get("/quiz/api/display/state").json()["intro"] is None
+    # The host can play it again.
+    assert quiz.post(host, "/quiz/api/host/display/intro").status_code == 200
+    assert display.get("/quiz/api/display/state").json()["intro"]["started"] != started
+    # A reset means the next quiz gets its own intro.
+    assert quiz.post(host, "/quiz/api/host/reset", {"confirm": "RESET"}).status_code == 200
+    conn = quiz.conn()
+    assert conn.execute("SELECT value FROM settings WHERE key = 'intro_at'").fetchone()[0] == ""
+    conn.close()
+
+
+def test_only_characters_on_the_podium_are_introduced():
+    from quiz.game import intro_plan
+    assert intro_plan(["mcclane", "santa", "mcclane"])["steps"] == [{"mascot": "santa", "at": 1500},
+                                                                     {"mascot": "mcclane", "at": 4500}]
+
+
+def test_no_intro_before_any_scores(quiz):
+    host = quiz.role("host")
+    assert quiz.post(host, "/quiz/api/host/display/intro").status_code == 409
+
+
+def test_standings_stay_up_while_the_next_round_is_marked(quiz):
+    import time
+    host, scorer, display = quiz.role("host"), quiz.role("scorer"), quiz.role("display")
+    films, comps = run_round(quiz, host, FILMS, {})
+    run_round(quiz, host, FF, {})   # marked before the films' scores are shown
+    for slug in ("sample-team-a", "sample-team-b", "sample-team-c"):
+        mark_all(quiz, scorer, films, comps, slug, 1)
+    time.sleep(0.01)
+    assert quiz.post(host, f"/quiz/api/host/rounds/{films}/publish", {"confirm": True, "allow_unmarked": True}).status_code == 200
+    state = display.get("/quiz/api/display/state").json()
+    assert state["mode"] == "leaderboard" and state["snapshot"]["round_title"] == FILMS
+    time.sleep(0.01)
+    run_round(quiz, host, "Christmas Music", {}, end=None)
+    assert display.get("/quiz/api/display/state").json()["mode"] == "in_progress"
+    time.sleep(0.01)
+    quiz.post(host, f"/quiz/api/host/rounds/{quiz.round_id('Christmas Music')}/lock", {"confirm": True})
+    assert display.get("/quiz/api/display/state").json()["checking_rounds"] == ["Christmas Music"]

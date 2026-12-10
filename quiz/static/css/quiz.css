@@ -273,6 +273,10 @@ dialog::backdrop { background: rgba(31, 26, 30, .55); }
 .podium.sequence .podium-figure.shown { animation: drop-in 1.1s cubic-bezier(.25, 1.4, .5, 1) both; }
 .podium.sequence .podium-label.shown, .also.shown { animation: rise .8s ease .6s both; }
 .podium.sequence .shown.settled, .also.shown.settled { animation: none; opacity: 1; }
+/* the character intro: the podium waits empty and each character drops onto its step in turn */
+.podium.intro .podium-figure { opacity: 0; }
+.podium.intro .podium-figure.shown { animation: drop-in 1.1s cubic-bezier(.25, 1.4, .5, 1) both; }
+.podium.intro .podium-figure.shown.settled { animation: none; opacity: 1; }
 .also { font-size: 2.4vh; color: #f3d6e6; margin: 2vh 0 0; display: flex; flex-wrap: wrap; gap: .5vh 3vw; justify-content: center; }
 @keyframes drop-in { from { opacity: 0; transform: translateY(-45vh); } 70% { opacity: 1; transform: translateY(1.5vh); }
   to { opacity: 1; transform: none; } }
@@ -312,7 +316,7 @@ dialog::backdrop { background: rgba(31, 26, 30, .55); }
   .celebration .trophy, .celebration .cup, .celebration p, .mascot { animation: none !important; }
   .celebration.won .sparkle { animation: none; opacity: .8; }
   .board tbody tr, .podium-figure { transition: none; }
-  .podium.sequence .shown, .also.shown { animation: none !important; opacity: 1; }
+  .podium.sequence .shown, .podium.intro .shown, .also.shown { animation: none !important; opacity: 1; }
 }
 
 @media (max-width: 760px) {

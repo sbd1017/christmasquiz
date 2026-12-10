@@ -410,6 +410,8 @@ def publish_round(conn, round_id, allow_unmarked=False, actor="host") -> dict:
     final = db.get_settings(conn)["display_final"] != "1" and final_ready(conn)
     if final:
         start_final(conn, actor, detail="automatically, after the last round was published")
+    if not db.get_settings(conn).get("intro_at"):
+        start_intro(conn, actor, detail="automatically, with the first published scores")
     return {"snapshot_id": snap_id, "unmarked": unmarked, "final": final}
 
 
@@ -420,7 +422,43 @@ def reset_quiz(conn, actor="host"):
     conn.execute("UPDATE rounds SET state = 'WAITING', opened_at = NULL, locked_at = NULL, published_at = NULL")
     db.set_setting(conn, "display_final", 0)
     db.set_setting(conn, "final_at", "")
+    db.set_setting(conn, "intro_at", "")
     audit(conn, actor, "reset quiz")
+
+
+# ---- character intro -----------------------------------------------------------------------------
+# The first time scores are published the podium comes up empty and the characters arrive one at a
+# time: Father Christmas, then the Elf, then John McClane. Only characters on the podium take part.
+
+INTRO_ORDER = ("santa", "elf", "mcclane")
+INTRO_FIRST_AT = 1500   # first character
+INTRO_GAP = 3000        # between characters
+INTRO_SETTLE = 1500     # after the last one lands
+
+
+def intro_plan(mascots) -> dict:
+    present = [m for m in INTRO_ORDER if m in set(mascots)]
+    steps = [{"mascot": m, "at": INTRO_FIRST_AT + i * INTRO_GAP} for i, m in enumerate(present)]
+    return {"steps": steps, "done_at": (steps[-1]["at"] if steps else 0) + INTRO_SETTLE}
+
+
+def intro_state(conn, mascots):
+    """The intro's plan and how far into it we are while it plays; None before it starts and once it's over."""
+    started_at = db.get_settings(conn).get("intro_at") or ""
+    try:
+        started = datetime.fromisoformat(started_at)
+    except ValueError:
+        return None
+    elapsed = int((datetime.now(timezone.utc) - started).total_seconds() * 1000)
+    plan = intro_plan(mascots)
+    if not plan["steps"] or not 0 <= elapsed < plan["done_at"]:
+        return None
+    return {**plan, "started": started_at, "elapsed": elapsed}
+
+
+def start_intro(conn, actor="host", detail=""):
+    db.set_setting(conn, "intro_at", db.now())
+    audit(conn, actor, "introduce the characters", detail=detail)
 
 
 # ---- final standings ---------------------------------------------------------------------------

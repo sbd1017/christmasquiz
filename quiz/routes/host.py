@@ -98,6 +98,17 @@ def set_display(request: Request, final: bool = Body(embed=True), session=Depend
     return {"ok": True}
 
 
+@router.post("/api/host/display/intro")
+def replay_intro(request: Request, session=Depends(host_only), conn=Depends(get_conn)):
+    """Play the character intro on the display again."""
+    with db.transaction(conn):
+        if game.latest_snapshot(conn) is None:
+            raise HTTPException(409, "Publish a round first: there is no podium to show")
+        game.start_intro(conn, detail="replayed by the host")
+    request.app.state.hub.publish(EVERYONE, {"type": "state"})
+    return {"ok": True}
+
+
 @router.post("/api/host/rounds/{round_id}/{action}")
 def round_action(round_id: int, action: str, request: Request, confirm: bool = Body(default=False),
                  allow_unmarked: bool = Body(default=False), session=Depends(host_only),

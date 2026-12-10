@@ -135,8 +135,13 @@ function eventPanel() {
 // The display reveals the final standings by itself when the last round is published.
 function finalStatus() {
   if (!state.final) {
-    return el('p', { class: 'muted small' }, 'The final standings come up on the display by themselves when the last round ' +
-      'is published (and the tie-breaker, if teams are level on points). Have the scoreboard on screen before you publish it.');
+    return el('div', {},
+      el('p', { class: 'muted small' }, 'The final standings come up on the display by themselves when the last round ' +
+        'is published (and the tie-breaker, if teams are level on points). Have the scoreboard on screen before you publish it.'),
+      state.leaderboard ? el('div', { class: 'actions' },
+        el('span', { class: 'small' }, 'The characters were introduced when the first scores were published.'),
+        el('button', { type: 'button', class: 'button small', onclick: () => act('/api/host/display/intro', {}, 'Characters coming in again') },
+          'Replay the character intro')) : null);
   }
   return el('div', { class: 'actions' },
     el('span', { class: 'small' }, 'The display shows the final standings.'),
