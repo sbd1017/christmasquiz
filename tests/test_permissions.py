@@ -165,7 +165,9 @@ def test_display_sees_only_public_information(quiz):
 
 
 def test_static_files_hold_no_quiz_content():
-    text = "".join(p.read_text() for p in STATIC.rglob("*") if p.is_file())
+    files = [p for p in STATIC.rglob("*") if p.is_file()]
+    assert all(p.suffix in (".js", ".css", ".png") for p in files), "check new kinds of static file here"
+    text = "".join(p.read_text() for p in files if p.suffix != ".png")
     for secret in ("Sample film", "Sample song", "1234", "SAMPLE"):
         assert secret not in text
 
