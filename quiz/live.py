@@ -15,8 +15,9 @@ PRESENCE_TTL = 45   # seconds a long-polling device counts as connected after it
 
 
 class Hub:
-    def __init__(self, keep=1000):
+    def __init__(self, keep=1000, version=""):
         self.boot = secrets.token_hex(6)
+        self.version = version   # the page code this server hands out; older pages reload themselves
         self.seq = 0
         self.events = deque(maxlen=keep)
         self.lock = threading.Lock()
@@ -31,7 +32,7 @@ class Hub:
 
     def cursor(self):
         with self.lock:
-            return {"boot": self.boot, "seq": self.seq}
+            return {"boot": self.boot, "seq": self.seq, "v": self.version}
 
     def publish(self, channels, event):
         """Thread-safe: called from request threads after their transaction has committed."""

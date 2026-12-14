@@ -48,7 +48,8 @@ def asset_version() -> str:
 def create_app(settings: Settings = None) -> FastAPI:
     settings = settings or load_settings()
     db.migrate(settings.db_path)
-    hub = Hub()
+    version = asset_version()
+    hub = Hub(version=version)
 
     @asynccontextmanager
     async def lifespan(app):
@@ -68,7 +69,7 @@ def create_app(settings: Settings = None) -> FastAPI:
     app.state.hub = hub
     app.state.limiter = LoginLimiter()
     app.state.templates = Jinja2Templates(directory=HERE / "templates")
-    app.state.templates.env.globals.update(base=settings.base_path, v=asset_version())
+    app.state.templates.env.globals.update(base=settings.base_path, v=version)
 
     base = settings.base_path
     static_prefix = f"{base}/static/"

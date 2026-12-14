@@ -38,7 +38,7 @@ async def poll(request: Request, role: str = Query(max_length=10), boot: str = Q
     if role == "team":
         hub.device_seen(session["team_id"], device)
     events, reset, seq = await hub.wait(channels, boot, after, POLL_SECONDS)
-    return {"boot": hub.boot, "seq": seq, "events": events, "reset": reset}
+    return {"boot": hub.boot, "v": hub.version, "seq": seq, "events": events, "reset": reset}
 
 
 @router.websocket("/ws")
@@ -71,7 +71,7 @@ async def websocket(ws: WebSocket, role: str = Query(max_length=10), boot: str =
             if waiter in done:
                 events, reset, after = waiter.result()
                 waiter = None
-                await ws.send_json({"boot": hub.boot, "seq": after, "events": events, "reset": reset})
+                await ws.send_json({"boot": hub.boot, "v": hub.version, "seq": after, "events": events, "reset": reset})
                 if reset:
                     boot = hub.boot
     except Exception:

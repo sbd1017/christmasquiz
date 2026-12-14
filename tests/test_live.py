@@ -97,6 +97,16 @@ def test_stale_cursor_after_restart_asks_for_a_reload(quiz):
     assert data["reset"] is True and data["boot"] == quiz.app.state.hub.boot
 
 
+def test_pages_learn_when_the_server_has_newer_code(quiz):
+    import re
+    display = quiz.role("display")
+    page_version = re.search(r'name="quiz-version" content="([^"]+)"', display.get("/quiz/display").text).group(1)
+    cursor = display.get("/quiz/api/display/state").json()["live"]
+    assert cursor["v"] == page_version
+    data = display.get(f"/quiz/api/live/poll?role=display&boot=previous-run&after=0").json()
+    assert data["v"] == page_version   # a page with another version reloads itself
+
+
 def test_request_connection_works_across_worker_threads(quiz):
     # A request's dependencies and endpoint can run on different threadpool threads.
     import threading

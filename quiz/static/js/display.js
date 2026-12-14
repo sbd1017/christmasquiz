@@ -2,8 +2,10 @@
 import { Live, api, debounce, el, pts } from './common.js';
 
 const app = document.getElementById('display-app');
-let finalRun = { key: null, t0: 0 };    // the final reveal being played, and when it started on this screen's clock
-let revealRun = { key: null, t0: 0 };   // the same for the standings fading in after a publish
+// The reveal being played (final standings, or standings fading in after a publish), when it started on
+// this screen's clock (null: waiting for the scoreboard to come into view), and its plan.
+const runs = { final: { key: null, t0: 0 }, reveal: { key: null, t0: 0, plan: null, snapshot: null } };
+let lastData = null;
 let timers = [];
 
 function art(id) {
@@ -82,12 +84,30 @@ function show(node, settled) {
   if (settled) node.classList.add('settled');
 }
 
-// Plays the reveal on the server's timeline, so a refresh or a late screen joins it where it has got to.
+// Reveals follow the server's clock, so a refresh or a late screen joins one where it has got to. But if
+// the scoreboard is out of sight when a reveal starts (behind the slides, or in a background tab), it
+// waits and plays from the beginning once the scoreboard is on screen, rather than all at once.
+function clock(run, key, elapsed, doneAt) {
+  if (run.key !== key) {
+    run.key = key;
+    run.t0 = document.hidden && elapsed < doneAt ? null : performance.now() - elapsed;
+  }
+  return run.t0 === null ? null : performance.now() - run.t0;
+}
+
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden || !lastData) return;
+  let waiting = false;
+  for (const run of Object.values(runs)) {
+    if (run.key && run.t0 === null) { run.t0 = performance.now(); waiting = true; }
+  }
+  if (waiting) render(lastData);
+});
+
 function playFinal(data) {
   const f = data.final;
-  const key = `${f.started}|${data.snapshot.id}`;
-  if (finalRun.key !== key) finalRun = { key, t0: performance.now() - f.elapsed };
-  const now = performance.now() - finalRun.t0;
+  const now = clock(runs.final, `${f.started}|${data.snapshot.id}`, f.elapsed, f.done_at);
+  if (now === null) return;
   const winnerStep = f.steps.find(s => s.rank === 1);
   const events = f.steps.map(s => ({
     at: s.at, run: settled => app.querySelectorAll(`.podium [data-rank="${s.rank}"]`).forEach(n => show(n, settled)),
@@ -105,23 +125,35 @@ function playFinal(data) {
   }
 }
 
-// After each publish the teams fade in one at a time, on the server's timeline: each team's table row,
-// podium name and character together. A refresh or a late screen joins it where it has got to.
-function playReveal(data) {
-  const r = data.reveal;
-  if (revealRun.key !== r.started) revealRun = { key: r.started, t0: performance.now() - r.elapsed };
-  const now = performance.now() - revealRun.t0;
+// After each publish the teams fade in one at a time: each team's table row, podium name and character
+// together. A reveal that is waiting for the screen, or still playing on it, outlasts the server's.
+function currentReveal(data) {
+  if (data.mode !== 'leaderboard') return null;
+  if (data.reveal) return data.reveal;
+  const r = runs.reveal;
+  if (r.plan && r.snapshot === data.snapshot.id && (r.t0 === null || performance.now() - r.t0 < r.plan.done_at)) return r.plan;
+  return null;
+}
+
+function playReveal(data, r) {
+  const run = runs.reveal;
+  const now = clock(run, r.started, r.elapsed, r.done_at);
+  run.plan = r;
+  run.snapshot = data.snapshot.id;
+  if (now === null) return;
   for (const s of r.steps) {
-    const run = settled => s.names.forEach(name =>
+    const appear = settled => s.names.forEach(name =>
       app.querySelectorAll(`.board-layout.reveal [data-name="${CSS.escape(name)}"]`).forEach(n => show(n, settled)));
-    if (s.at <= now) run(now - s.at > 1500);
-    else timers.push(setTimeout(() => run(false), s.at - now));
+    if (s.at <= now) appear(now - s.at > 1500);
+    else timers.push(setTimeout(() => appear(false), s.at - now));
   }
 }
 
 function render(data) {
+  lastData = data;
   timers.forEach(clearTimeout);
   timers = [];
+  const reveal = currentReveal(data);
   const nodes = [el('h1', { class: 'display-title' }, data.title)];
   if (data.mode === 'waiting') {
     nodes.push(el('p', { class: 'display-message' }, data.waiting_text));
@@ -134,12 +166,12 @@ function render(data) {
     nodes.push(finalView(data));
   } else {
     nodes.push(el('h2', {}, `Standings after ${data.snapshot.round_title}`),
-      el('div', { class: `board-layout${data.reveal ? ' reveal' : ''}` }, el('div', { class: 'board-wrap' }, table(data)),
+      el('div', { class: `board-layout${reveal ? ' reveal' : ''}` }, el('div', { class: 'board-wrap' }, table(data)),
         podium(data.leaderboard, false)));
   }
   app.replaceChildren(...nodes);
   if (data.mode === 'final') playFinal(data);
-  else if (data.reveal) playReveal(data);
+  else if (reveal) playReveal(data, reveal);
 }
 
 async function load() {

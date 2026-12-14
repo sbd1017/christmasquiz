@@ -155,6 +155,18 @@ export function showConnection(state) {
   }
 }
 
+// The page code this page was served with. After a deploy the server hands out newer code, and a page
+// left open (the scoreboard, say) reloads itself rather than run the old code against the new server.
+const PAGE_VERSION = document.querySelector('meta[name="quiz-version"]')?.content || '';
+
+function reloadIfOutdated(serverVersion) {
+  if (serverVersion && PAGE_VERSION && serverVersion !== PAGE_VERSION) {
+    location.reload();
+    return true;
+  }
+  return false;
+}
+
 // Live updates. Tries a WebSocket first; if that can't connect (some corporate networks block
 // them) it falls back to HTTPS long-polling for the rest of the page's life.
 export class Live {
@@ -180,7 +192,7 @@ export class Live {
   }
 
   setCursor(cursor) {
-    if (cursor) { this.boot = cursor.boot; this.after = cursor.seq; }
+    if (cursor && !reloadIfOutdated(cursor.v)) { this.boot = cursor.boot; this.after = cursor.seq; }
   }
 
   query() {
@@ -207,6 +219,7 @@ export class Live {
   }
 
   handle(data) {
+    if (reloadIfOutdated(data.v)) return;
     if (data.reset || data.boot !== this.boot) {
       this.boot = data.boot;
       this.after = data.seq;
