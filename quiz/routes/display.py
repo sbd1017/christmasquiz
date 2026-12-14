@@ -9,17 +9,22 @@ from ..deps import get_conn, require
 router = APIRouter()
 
 
+def display_board(conn, snap):
+    """The published standings as the display may show them: no team ids, each team's character."""
+    if not snap:
+        return None
+    mascots = team_mascots(conn)
+    return [{**{k: row.get(k) for k in ("rank", "name", "round_points", "total", "movement")},
+             "mascot": mascots.get(row["team_id"], "santa")}
+            for row in snap["leaderboard"]]
+
+
 def display_state(conn) -> dict:
     settings = db.get_settings(conn)
     rounds = conn.execute("SELECT id, title, state, counts_in_total, opened_at, locked_at FROM rounds "
                           "WHERE enabled = 1 ORDER BY position").fetchall()
     snap = game.latest_snapshot(conn)
-    board = None
-    if snap:
-        mascots = team_mascots(conn)
-        board = [{**{k: row.get(k) for k in ("rank", "name", "round_points", "total", "movement")},
-                  "mascot": mascots.get(row["team_id"], "santa")}
-                 for row in snap["leaderboard"]]
+    board = display_board(conn, snap)
     # Standings published after a round opened or locked are the latest news, so they stay on screen
     # (the host may publish round 1 while round 2 is still being marked).
     since = snap["published_at"] if snap else ""
@@ -46,8 +51,7 @@ def display_state(conn) -> dict:
                      "counts_in_total": snap.get("counts_in_total", True)} if snap else None,
         "leaderboard": board,
         "final": final,
-        "intro": game.intro_state(conn, [r["mascot"] for r in board[:game.PODIUM_PLACES]])
-                 if mode == "leaderboard" else None,
+        "reveal": game.reveal_state(conn, board) if mode == "leaderboard" else None,
     }
 
 

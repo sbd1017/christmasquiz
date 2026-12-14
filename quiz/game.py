@@ -410,8 +410,7 @@ def publish_round(conn, round_id, allow_unmarked=False, actor="host") -> dict:
     final = db.get_settings(conn)["display_final"] != "1" and final_ready(conn)
     if final:
         start_final(conn, actor, detail="automatically, after the last round was published")
-    if not db.get_settings(conn).get("intro_at"):
-        start_intro(conn, actor, detail="automatically, with the first published scores")
+    start_reveal(conn, actor)
     return {"snapshot_id": snap_id, "unmarked": unmarked, "final": final}
 
 
@@ -422,43 +421,69 @@ def reset_quiz(conn, actor="host"):
     conn.execute("UPDATE rounds SET state = 'WAITING', opened_at = NULL, locked_at = NULL, published_at = NULL")
     db.set_setting(conn, "display_final", 0)
     db.set_setting(conn, "final_at", "")
-    db.set_setting(conn, "intro_at", "")
+    db.set_setting(conn, "reveal_at", "")
     audit(conn, actor, "reset quiz")
 
 
-# ---- character intro -----------------------------------------------------------------------------
-# The first time scores are published the podium comes up empty and the characters arrive one at a
-# time: Father Christmas, then the Elf, then John McClane. Only characters on the podium take part.
+# ---- standings reveal --------------------------------------------------------------------------
+# Each time scores are published the display fades the teams in one at a time, the table row, podium
+# name and character together: last place first, the leaders last. The very first standings of a quiz
+# introduce the characters instead: teams below the podium, then Father Christmas, the Elf and John
+# McClane in that order. Team pages hold back positions until it's over.
 
 INTRO_ORDER = ("santa", "elf", "mcclane")
-INTRO_FIRST_AT = 1500   # first character
-INTRO_GAP = 3000        # between characters
-INTRO_SETTLE = 1500     # after the last one lands
+REVEAL_FIRST_AT = 1000   # first team
+REVEAL_GAP = 2500        # between teams
+REVEAL_TOP_PAUSE = 1000  # extra suspense before the leaders
+REVEAL_SETTLE = 1500     # after the last team appears
 
 
-def intro_plan(mascots) -> dict:
-    present = [m for m in INTRO_ORDER if m in set(mascots)]
-    steps = [{"mascot": m, "at": INTRO_FIRST_AT + i * INTRO_GAP} for i, m in enumerate(present)]
-    return {"steps": steps, "done_at": (steps[-1]["at"] if steps else 0) + INTRO_SETTLE}
+def reveal_plan(board, intro=False) -> dict:
+    """board: rows with rank, name and mascot, best first. Teams level on points appear together."""
+    groups = []   # lists of names, in the order they appear
+    def by(rows, key):
+        seen = {}
+        for row in rows:
+            seen.setdefault(key(row), []).append(row["name"])
+        return seen
+    if intro:
+        below = by(board[PODIUM_PLACES:], lambda r: r["rank"])
+        groups += [below[k] for k in sorted(below, reverse=True)]
+        podium = by(board[:PODIUM_PLACES], lambda r: r["mascot"])
+        groups += [podium[m] for m in INTRO_ORDER if m in podium]
+    else:
+        ranks = by(board, lambda r: r["rank"])
+        groups += [ranks[k] for k in sorted(ranks, reverse=True)]
+    steps, at = [], REVEAL_FIRST_AT
+    for i, names in enumerate(groups):
+        if not intro and i and i == len(groups) - 1:
+            at += REVEAL_TOP_PAUSE
+        steps.append({"names": names, "at": at})
+        at += REVEAL_GAP
+    return {"intro": intro, "steps": steps, "done_at": (steps[-1]["at"] if steps else 0) + REVEAL_SETTLE}
 
 
-def intro_state(conn, mascots):
-    """The intro's plan and how far into it we are while it plays; None before it starts and once it's over."""
-    started_at = db.get_settings(conn).get("intro_at") or ""
+def reveal_state(conn, board):
+    """The reveal's plan and how far into it we are while it plays; None when nothing is playing."""
+    started_at = db.get_settings(conn).get("reveal_at") or ""
     try:
         started = datetime.fromisoformat(started_at)
     except ValueError:
         return None
+    if not board:
+        return None
     elapsed = int((datetime.now(timezone.utc) - started).total_seconds() * 1000)
-    plan = intro_plan(mascots)
-    if not plan["steps"] or not 0 <= elapsed < plan["done_at"]:
+    first = conn.execute("SELECT COUNT(*) FROM snapshots").fetchone()[0] == 1
+    plan = reveal_plan(board, intro=first)
+    if not 0 <= elapsed < plan["done_at"]:
         return None
     return {**plan, "started": started_at, "elapsed": elapsed}
 
 
-def start_intro(conn, actor="host", detail=""):
-    db.set_setting(conn, "intro_at", db.now())
-    audit(conn, actor, "introduce the characters", detail=detail)
+def start_reveal(conn, actor="host", detail=""):
+    db.set_setting(conn, "reveal_at", db.now())
+    if detail:
+        audit(conn, actor, "replay the standings", detail=detail)
 
 
 # ---- final standings ---------------------------------------------------------------------------

@@ -2,11 +2,8 @@
 import { Live, api, debounce, el, pts } from './common.js';
 
 const app = document.getElementById('display-app');
-const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
-let shownSnapshot = null;
-let lastPositions = null;   // where each team's row and character were last drawn, for the slide to new places
-let finalRun = { key: null, t0: 0 };   // the final reveal being played, and when it started on this screen's clock
-let introRun = { key: null, t0: 0 };   // the same for the character intro
+let finalRun = { key: null, t0: 0 };    // the final reveal being played, and when it started on this screen's clock
+let revealRun = { key: null, t0: 0 };   // the same for the standings fading in after a publish
 let timers = [];
 
 function art(id) {
@@ -31,7 +28,7 @@ function table(data) {
     el('thead', {}, el('tr', {}, el('th', { class: 'rank' }, 'Rank'), el('th', {}, 'Team'),
       el('th', { class: 'num' }, data.snapshot.counts_in_total ? data.snapshot.round_title : ''),
       el('th', { class: 'num' }, 'Total'), el('th', { class: 'move' }, 'Move'))),
-    el('tbody', {}, ...data.leaderboard.map((row, i) => el('tr', { class: i === 0 ? 'first' : '', 'data-flip': `row:${row.name}` },
+    el('tbody', {}, ...data.leaderboard.map((row, i) => el('tr', { class: i === 0 ? 'first' : '', 'data-name': row.name },
       el('td', { class: 'rank' }, row.rank),
       el('td', {}, row.name),
       el('td', { class: 'num' }, row.round_points === null ? '' : pts(row.round_points)),
@@ -43,15 +40,15 @@ function table(data) {
 
 const SLOT_ORDER = [1, 0, 2];
 
-function podium(board, sequence, intro) {
+function podium(board, sequence) {
   const rows = SLOT_ORDER.filter(i => board[i]).map(i => board[i]);
   const step = row => `rank-${Math.min(row.rank, 3)}`;
-  return el('div', { class: `podium${sequence ? ' sequence' : ''}${intro ? ' intro' : ''}` },
+  return el('div', { class: `podium${sequence ? ' sequence' : ''}` },
     el('div', { class: 'podium-stands' }, ...rows.map(row => el('div', { class: `podium-stand ${step(row)}` },
-      el('div', { class: 'podium-figure', 'data-rank': row.rank, 'data-mascot': row.mascot, 'data-flip': `fig:${row.name}` },
+      el('div', { class: 'podium-figure', 'data-rank': row.rank, 'data-name': row.name },
         art(`mascot-${row.mascot}`)),
       el('div', { class: 'podium-step' }, el('span', {}, row.rank))))),
-    el('div', { class: 'podium-labels' }, ...rows.map(row => el('div', { class: 'podium-label', 'data-rank': row.rank },
+    el('div', { class: 'podium-labels' }, ...rows.map(row => el('div', { class: 'podium-label', 'data-rank': row.rank, 'data-name': row.name },
       el('p', { class: 'podium-name' }, row.name),
       el('p', { class: 'podium-points' }, `${pts(row.total)} points`)))));
 }
@@ -108,50 +105,23 @@ function playFinal(data) {
   }
 }
 
-// The first time scores are published the characters arrive one at a time, on the server's timeline.
-function playIntro(data) {
-  const intro = data.intro;
-  if (introRun.key !== intro.started) introRun = { key: intro.started, t0: performance.now() - intro.elapsed };
-  const now = performance.now() - introRun.t0;
-  for (const s of intro.steps) {
-    const run = settled => app.querySelectorAll(`.podium.intro [data-mascot="${s.mascot}"]`).forEach(n => show(n, settled));
+// After each publish the teams fade in one at a time, on the server's timeline: each team's table row,
+// podium name and character together. A refresh or a late screen joins it where it has got to.
+function playReveal(data) {
+  const r = data.reveal;
+  if (revealRun.key !== r.started) revealRun = { key: r.started, t0: performance.now() - r.elapsed };
+  const now = performance.now() - revealRun.t0;
+  for (const s of r.steps) {
+    const run = settled => s.names.forEach(name =>
+      app.querySelectorAll(`.board-layout.reveal [data-name="${CSS.escape(name)}"]`).forEach(n => show(n, settled)));
     if (s.at <= now) run(now - s.at > 1500);
     else timers.push(setTimeout(() => run(false), s.at - now));
   }
 }
 
-// ---- moving teams to their new places ----
-
-function positions() {
-  const map = new Map();
-  for (const node of app.querySelectorAll('[data-flip]')) map.set(node.dataset.flip, node.getBoundingClientRect());
-  return map;
-}
-
-// Rows and characters start where they were on the previous leaderboard and slide to their new places.
-function slideFrom(before) {
-  if (!before || reducedMotion.matches) return;
-  const moved = [];
-  for (const node of app.querySelectorAll('[data-flip]')) {
-    const old = before.get(node.dataset.flip);
-    if (!old) continue;
-    const now = node.getBoundingClientRect();
-    const dx = old.left - now.left;
-    const dy = old.top - now.top;
-    if (Math.abs(dx) < 1 && Math.abs(dy) < 1) continue;
-    node.style.transition = 'none';
-    node.style.transform = `translate(${dx}px, ${dy}px)`;
-    moved.push(node);
-  }
-  requestAnimationFrame(() => requestAnimationFrame(() => {
-    for (const node of moved) { node.style.transition = ''; node.style.transform = ''; }
-  }));
-}
-
 function render(data) {
   timers.forEach(clearTimeout);
   timers = [];
-  if (app.querySelector('.board-layout')) lastPositions = positions();
   const nodes = [el('h1', { class: 'display-title' }, data.title)];
   if (data.mode === 'waiting') {
     nodes.push(el('p', { class: 'display-message' }, data.waiting_text));
@@ -164,20 +134,12 @@ function render(data) {
     nodes.push(finalView(data));
   } else {
     nodes.push(el('h2', {}, `Standings after ${data.snapshot.round_title}`),
-      el('div', { class: 'board-layout' }, el('div', { class: 'board-wrap' }, table(data)),
-        podium(data.leaderboard, false, Boolean(data.intro))));
+      el('div', { class: `board-layout${data.reveal ? ' reveal' : ''}` }, el('div', { class: 'board-wrap' }, table(data)),
+        podium(data.leaderboard, false)));
   }
   app.replaceChildren(...nodes);
-  if (data.mode === 'final') {
-    playFinal(data);
-    shownSnapshot = data.snapshot.id;
-    lastPositions = null;
-  } else if (data.mode === 'leaderboard') {
-    // Only a newly published leaderboard moves; a plain refresh shows it still.
-    if (data.snapshot.id !== shownSnapshot) slideFrom(lastPositions);
-    shownSnapshot = data.snapshot.id;
-    if (data.intro) playIntro(data);
-  }
+  if (data.mode === 'final') playFinal(data);
+  else if (data.reveal) playReveal(data);
 }
 
 async function load() {

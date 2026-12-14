@@ -222,7 +222,9 @@ function render() {
       nodes.push(el('p', { class: 'notice' },
         `Position ${state.standing.rank} of ${state.standing.teams} · ${pts(state.standing.total)} points`));
     } else if (state.standing_held_ms) {
-      nodes.push(el('p', { class: 'notice' }, 'Eyes on the big screen: the final standings are being revealed'));
+      nodes.push(el('p', { class: 'notice' }, state.held_for === 'final'
+        ? 'Eyes on the big screen: the final standings are being revealed'
+        : 'Eyes on the big screen: the standings are coming in'));
     }
     if (!state.rounds.some(r => r.editable)) nodes.push(el('div', { class: 'panel waiting' }, state.waiting_text));
     for (const round of current) nodes.push(el('section', { class: 'panel' }, ...renderRound(round)));

@@ -103,7 +103,13 @@ function roundActions(r) {
     out.push(b('Republish scores', () => publishRound(r)));
     out.push(b('Finish round', () => finishRound(r)));
   }
-  if (r.state !== 'WAITING') out.push(b('Progress', () => { focusRound = r.id; render(); }, 'button small ghost'));
+  if (r.state !== 'WAITING') {
+    out.push(b('Progress', () => {
+      focusRound = r.id;
+      render();
+      document.getElementById('team-progress')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 'button small ghost'));
+  }
   return out;
 }
 
@@ -139,14 +145,25 @@ function finalStatus() {
       el('p', { class: 'muted small' }, 'The final standings come up on the display by themselves when the last round ' +
         'is published (and the tie-breaker, if teams are level on points). Have the scoreboard on screen before you publish it.'),
       state.leaderboard ? el('div', { class: 'actions' },
-        el('span', { class: 'small' }, 'The characters were introduced when the first scores were published.'),
-        el('button', { type: 'button', class: 'button small', onclick: () => act('/api/host/display/intro', {}, 'Characters coming in again') },
-          'Replay the character intro')) : null);
+        el('span', { class: 'small' }, 'Published standings fade in on the display one team at a time.'),
+        el('button', { type: 'button', class: 'button small', onclick: () => act('/api/host/display/reveal', {}, 'Standings coming in again') },
+          'Replay the scoreboard reveal')) : null);
   }
   return el('div', { class: 'actions' },
     el('span', { class: 'small' }, 'The display shows the final standings.'),
     el('button', { type: 'button', class: 'button small', onclick: () => act('/api/host/display', { final: true }, 'Reveal playing again') },
       'Replay the reveal'));
+}
+
+// While a round is open: how many answers each team has entered, furthest behind first and in red.
+function answerCounts(r) {
+  const teams = [...r.teams].sort((a, b) => a.answered - b.answered);
+  const fewest = teams.length ? teams[0].answered : 0;
+  return el('ul', { class: 'answer-counts' }, ...teams.map(t => {
+    const cls = t.answered >= r.fields ? 'yes' : t.answered === fewest && teams.length > 1 ? 'no' : '';
+    return el('li', { class: cls },
+      el('span', {}, teamName(t.team_id)), el('span', { class: 'count' }, `${t.answered}/${r.fields}`));
+  }));
 }
 
 function roundsPanel() {
@@ -160,7 +177,8 @@ function roundsPanel() {
         el('div', { class: 'muted small' }, `${r.questions} question${r.questions === 1 ? '' : 's'} · ${r.counts_in_total ? `${pts(r.points)} points` : 'not in total'}`)),
       el('td', {}, el('span', { class: `state ${r.state}` }, STATE_TEXT[r.state]),
         reopened.length ? el('div', { class: 'no small' }, `Reopened: ${reopened.join(', ')}`) : null),
-      el('td', { class: 'small' }, r.state === 'WAITING' ? '–' : `${answered}/${active} teams answered`,
+      el('td', { class: 'small' }, r.state === 'OPEN' ? answerCounts(r)
+        : r.state === 'WAITING' ? '–' : `${answered}/${active} teams answered`,
         r.state === 'WAITING' || r.state === 'OPEN' ? '' : el('div', {}, `${marked}/${active} marked`)),
       el('td', {}, el('div', { class: 'actions' }, ...(r.enabled ? roundActions(r) : []))));
   });
@@ -198,7 +216,7 @@ function progressPanel() {
       el('td', {}, t.reopened ? el('span', { class: 'no' }, `Reopened ${time(t.reopened_at)}`) : ''),
       el('td', {}, action));
   });
-  return el('section', { class: 'panel' },
+  return el('section', { class: 'panel', id: 'team-progress' },
     el('div', { class: 'panel-head' }, el('h2', {}, 'Team progress'),
       el('label', { for: 'progress-round', class: 'small tight' }, 'Round'), select),
     el('div', { class: 'table-wrap' }, el('table', {},

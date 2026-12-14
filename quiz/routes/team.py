@@ -5,6 +5,7 @@ from fastapi import APIRouter, Body, Depends, Request
 from .. import db, game
 from ..content import load_content
 from ..deps import get_conn, require
+from .display import display_board
 
 router = APIRouter()
 
@@ -65,9 +66,15 @@ def team_state(conn, hub, team_id) -> dict:
         })
     snap = game.latest_snapshot(conn)
     final = game.final_state(conn)
+    reveal = None if final else game.reveal_state(conn, display_board(conn, snap))
     if final and final["running"]:
         # The display is revealing the final standings: positions wait until the winner is on screen.
         state["standing_held_ms"] = final["done_at"] - final["elapsed"]
+        state["held_for"] = "final"
+    elif reveal:
+        # The display is fading the standings in: positions wait until every team is on screen.
+        state["standing_held_ms"] = reveal["done_at"] - reveal["elapsed"]
+        state["held_for"] = "standings"
     elif snap:
         row = next((r for r in snap["leaderboard"] if r["team_id"] == team_id), None)
         if row:

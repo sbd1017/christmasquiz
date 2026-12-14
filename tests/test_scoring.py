@@ -23,6 +23,12 @@ def run_round(quiz, host, title, answers_by_team, end="lock"):
     return rid, comps
 
 
+def reveal_over(quiz):
+    conn = quiz.conn()
+    conn.execute("UPDATE settings SET value = '2026-12-01T12:00:00.000+00:00' WHERE key = 'reveal_at'")
+    conn.close()
+
+
 def mark_all(quiz, scorer, rid, comps, slug, points):
     tid = quiz.team_id(slug)
     for c in comps:
@@ -109,6 +115,7 @@ def test_draft_scores_stay_hidden_until_published(quiz):
     assert quiz.post(host, f"/quiz/api/host/rounds/{rid}/publish",
                      {"confirm": True, "allow_unmarked": True}).status_code == 200
 
+    reveal_over(quiz)   # phones hold positions back while the display fades the standings in
     state = team_a.get("/quiz/api/team/state").json()
     assert state["rounds"][0]["result"]["points"] == 8
     assert state["standing"] == {"rank": 1, "total": 8, "teams": 4}
@@ -286,43 +293,57 @@ def test_host_picks_each_team_character(quiz):
     assert exported["teams"][0]["mascot"] == "mcclane" and "mascot" not in exported["teams"][1]
 
 
-def test_characters_are_introduced_with_the_first_published_scores(quiz):
+def test_first_standings_introduce_the_characters_and_later_ones_fade_in_from_last_place(quiz):
     only_films_and_tiebreaker(quiz)
-    host, display = quiz.role("host"), quiz.role("display")
+    host, display, team = quiz.role("host"), quiz.role("display"), quiz.team("sample-team-a")
     # A tie, so the final standings wait for the tie-breaker and the podium shows round standings.
-    publish_films(quiz, {"sample-team-a": 1, "sample-team-b": 0.5, "sample-team-c": 0.5})
-    intro = display.get("/quiz/api/display/state").json()["intro"]
-    assert [s["mascot"] for s in intro["steps"]] == ["santa", "elf", "mcclane"]
-    assert [s["at"] for s in intro["steps"]] == [1500, 4500, 7500] and intro["done_at"] == 9000
-    started = intro["started"]
-    # Publishing again doesn't introduce them again.
+    publish_films(quiz, {"sample-team-a": 0.5, "sample-team-b": 1, "sample-team-c": 0.5})
+    state = display.get("/quiz/api/display/state").json()
+    assert [(r["name"], r["mascot"]) for r in state["leaderboard"]] == [
+        ("Sample Team B", "elf"), ("Sample Team A", "santa"), ("Sample Team C", "mcclane")]
+    reveal = state["reveal"]
+    # First standings of the quiz: Father Christmas, the Elf, then John McClane, whatever their places.
+    assert reveal["intro"] is True
+    assert [s["names"] for s in reveal["steps"]] == [["Sample Team A"], ["Sample Team B"], ["Sample Team C"]]
+    assert [s["at"] for s in reveal["steps"]] == [1000, 3500, 6000] and reveal["done_at"] == 7500
+    # Phones keep positions back until every team is on screen.
+    team_state = team.get("/quiz/api/team/state").json()
+    assert team_state["standing"] is None and team_state["held_for"] == "standings"
+    assert 0 < team_state["standing_held_ms"] <= 7500
+    # Later standings: last place first, teams level together, the leader last after a pause.
     rid = quiz.round_id(FILMS)
     quiz.post(host, f"/quiz/api/host/rounds/{rid}/publish", {"confirm": True})
-    assert display.get("/quiz/api/display/state").json()["intro"]["started"] == started
-    # Once it's over the display shows the characters straight away.
+    reveal = display.get("/quiz/api/display/state").json()["reveal"]
+    assert reveal["intro"] is False
+    assert [s["names"] for s in reveal["steps"]] == [["Sample Team A", "Sample Team C"], ["Sample Team B"]]
+    assert [s["at"] for s in reveal["steps"]] == [1000, 4500] and reveal["done_at"] == 6000
+    # Once it's over everything shows straight away, and phones get their position.
     conn = quiz.conn()
-    conn.execute("UPDATE settings SET value = '2026-12-01T12:00:00.000+00:00' WHERE key = 'intro_at'")
+    conn.execute("UPDATE settings SET value = '2026-12-01T12:00:00.000+00:00' WHERE key = 'reveal_at'")
     conn.close()
-    assert display.get("/quiz/api/display/state").json()["intro"] is None
+    assert display.get("/quiz/api/display/state").json()["reveal"] is None
+    assert team.get("/quiz/api/team/state").json()["standing"]["rank"] == 2
     # The host can play it again.
-    assert quiz.post(host, "/quiz/api/host/display/intro").status_code == 200
-    assert display.get("/quiz/api/display/state").json()["intro"]["started"] != started
-    # A reset means the next quiz gets its own intro.
+    assert quiz.post(host, "/quiz/api/host/display/reveal").status_code == 200
+    assert display.get("/quiz/api/display/state").json()["reveal"]["steps"]
+    # A reset means the next quiz starts with the character intro again.
     assert quiz.post(host, "/quiz/api/host/reset", {"confirm": "RESET"}).status_code == 200
     conn = quiz.conn()
-    assert conn.execute("SELECT value FROM settings WHERE key = 'intro_at'").fetchone()[0] == ""
+    assert conn.execute("SELECT value FROM settings WHERE key = 'reveal_at'").fetchone()[0] == ""
     conn.close()
 
 
-def test_only_characters_on_the_podium_are_introduced():
-    from quiz.game import intro_plan
-    assert intro_plan(["mcclane", "santa", "mcclane"])["steps"] == [{"mascot": "santa", "at": 1500},
-                                                                     {"mascot": "mcclane", "at": 4500}]
+def test_teams_below_the_podium_come_in_before_the_characters():
+    from quiz.game import reveal_plan
+    board = [{"rank": 1, "name": "A", "mascot": "mcclane"}, {"rank": 2, "name": "B", "mascot": "santa"},
+             {"rank": 3, "name": "C", "mascot": "mcclane"}, {"rank": 4, "name": "D", "mascot": "elf"}]
+    assert [s["names"] for s in reveal_plan(board, intro=True)["steps"]] == [["D"], ["B"], ["A", "C"]]
+    assert [s["names"] for s in reveal_plan(board)["steps"]] == [["D"], ["C"], ["B"], ["A"]]
 
 
-def test_no_intro_before_any_scores(quiz):
+def test_no_replay_before_any_scores(quiz):
     host = quiz.role("host")
-    assert quiz.post(host, "/quiz/api/host/display/intro").status_code == 409
+    assert quiz.post(host, "/quiz/api/host/display/reveal").status_code == 409
 
 
 def test_standings_stay_up_while_the_next_round_is_marked(quiz):
