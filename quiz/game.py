@@ -427,39 +427,31 @@ def reset_quiz(conn, actor="host"):
 
 # ---- standings reveal --------------------------------------------------------------------------
 # Each time scores are published the display fades the teams in one at a time, the table row, podium
-# name and character together: last place first, the leaders last. The very first standings of a quiz
-# introduce the characters instead: teams below the podium, then Father Christmas, the Elf and John
-# McClane in that order. Team pages hold back positions until it's over.
+# name and character together: from the bottom of the table up, the leader last and a little sooner
+# than the rest. The very first standings of a quiz introduce the characters instead: teams below the
+# podium, then Father Christmas, the Elf and John McClane in that order. Team pages hold back positions
+# until it's over.
 
 INTRO_ORDER = ("santa", "elf", "mcclane")
 REVEAL_FIRST_AT = 1000   # first team
 REVEAL_GAP = 2500        # between teams
-REVEAL_TOP_PAUSE = 1000  # extra suspense before the leaders
+REVEAL_LAST_GAP = 2000   # before the last team (the leader), a touch quicker
 REVEAL_SETTLE = 1500     # after the last team appears
 
 
 def reveal_plan(board, intro=False) -> dict:
-    """board: rows with rank, name and mascot, best first. Teams level on points appear together."""
-    groups = []   # lists of names, in the order they appear
-    def by(rows, key):
-        seen = {}
-        for row in rows:
-            seen.setdefault(key(row), []).append(row["name"])
-        return seen
+    """board: rows with rank, name and mascot, best first. One team at a time, even when level on points."""
+    order = list(reversed(board))   # bottom of the table first
     if intro:
-        below = by(board[PODIUM_PLACES:], lambda r: r["rank"])
-        groups += [below[k] for k in sorted(below, reverse=True)]
-        podium = by(board[:PODIUM_PLACES], lambda r: r["mascot"])
-        groups += [podium[m] for m in INTRO_ORDER if m in podium]
-    else:
-        ranks = by(board, lambda r: r["rank"])
-        groups += [ranks[k] for k in sorted(ranks, reverse=True)]
+        below = list(reversed(board[PODIUM_PLACES:]))
+        podium = list(reversed(board[:PODIUM_PLACES]))
+        order = below + sorted(podium, key=lambda r: INTRO_ORDER.index(r["mascot"])
+                               if r["mascot"] in INTRO_ORDER else len(INTRO_ORDER))
     steps, at = [], REVEAL_FIRST_AT
-    for i, names in enumerate(groups):
-        if not intro and i and i == len(groups) - 1:
-            at += REVEAL_TOP_PAUSE
-        steps.append({"names": names, "at": at})
-        at += REVEAL_GAP
+    for i, row in enumerate(order):
+        if i:
+            at += REVEAL_LAST_GAP if i == len(order) - 1 else REVEAL_GAP
+        steps.append({"names": [row["name"]], "at": at})
     return {"intro": intro, "steps": steps, "done_at": (steps[-1]["at"] if steps else 0) + REVEAL_SETTLE}
 
 

@@ -305,18 +305,20 @@ def test_first_standings_introduce_the_characters_and_later_ones_fade_in_from_la
     # First standings of the quiz: Father Christmas, the Elf, then John McClane, whatever their places.
     assert reveal["intro"] is True
     assert [s["names"] for s in reveal["steps"]] == [["Sample Team A"], ["Sample Team B"], ["Sample Team C"]]
-    assert [s["at"] for s in reveal["steps"]] == [1000, 3500, 6000] and reveal["done_at"] == 7500
+    assert [s["at"] for s in reveal["steps"]] == [1000, 3500, 5500] and reveal["done_at"] == 7000
     # Phones keep positions back until every team is on screen.
     team_state = team.get("/quiz/api/team/state").json()
     assert team_state["standing"] is None and team_state["held_for"] == "standings"
-    assert 0 < team_state["standing_held_ms"] <= 7500
-    # Later standings: last place first, teams level together, the leader last after a pause.
+    assert 0 < team_state["standing_held_ms"] <= 7000
+    # Later standings: from the bottom of the table up, one team at a time even when level on points,
+    # the leader last and a touch sooner.
     rid = quiz.round_id(FILMS)
     quiz.post(host, f"/quiz/api/host/rounds/{rid}/publish", {"confirm": True})
     reveal = display.get("/quiz/api/display/state").json()["reveal"]
     assert reveal["intro"] is False
-    assert [s["names"] for s in reveal["steps"]] == [["Sample Team A", "Sample Team C"], ["Sample Team B"]]
-    assert [s["at"] for s in reveal["steps"]] == [1000, 4500] and reveal["done_at"] == 6000
+    board = [r["name"] for r in display.get("/quiz/api/display/state").json()["leaderboard"]]
+    assert [s["names"] for s in reveal["steps"]] == [[n] for n in reversed(board)]
+    assert [s["at"] for s in reveal["steps"]] == [1000, 3500, 5500] and reveal["done_at"] == 7000
     # Once it's over everything shows straight away, and phones get their position.
     conn = quiz.conn()
     conn.execute("UPDATE settings SET value = '2026-12-01T12:00:00.000+00:00' WHERE key = 'reveal_at'")
@@ -337,7 +339,7 @@ def test_teams_below_the_podium_come_in_before_the_characters():
     from quiz.game import reveal_plan
     board = [{"rank": 1, "name": "A", "mascot": "mcclane"}, {"rank": 2, "name": "B", "mascot": "santa"},
              {"rank": 3, "name": "C", "mascot": "mcclane"}, {"rank": 4, "name": "D", "mascot": "elf"}]
-    assert [s["names"] for s in reveal_plan(board, intro=True)["steps"]] == [["D"], ["B"], ["A", "C"]]
+    assert [s["names"] for s in reveal_plan(board, intro=True)["steps"]] == [["D"], ["B"], ["C"], ["A"]]
     assert [s["names"] for s in reveal_plan(board)["steps"]] == [["D"], ["C"], ["B"], ["A"]]
 
 
