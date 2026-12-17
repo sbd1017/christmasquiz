@@ -4,12 +4,14 @@ A small self-hosted web app for an office Christmas quiz. The questions, picture
 the PowerPoint; teams use this site to enter answers, the scorer marks them, and a scoreboard
 shows the published standings.
 
-Live at `https://mubar.uk/quiz` (a Raspberry Pi 5 behind Cloudflare Tunnel).
+It was built for one office quiz, run from a Raspberry Pi 5 behind nginx and Cloudflare Tunnel, and
+runs anywhere Python 3.11 does. Teams sign in on their own phones or laptops, so it works for a room
+or for a quiz over Teams or Zoom with the slides shared.
 
 ## Architecture
 
-- **Python 3.11, FastAPI and uvicorn**, one process on `127.0.0.1:8991`. The same stack as the other
-  services on the Pi. No build step: plain HTML templates (Jinja2), one stylesheet and a few ES modules.
+- **Python 3.11, FastAPI and uvicorn**, one process on `127.0.0.1:8991`. No build step: plain HTML
+  templates (Jinja2), one stylesheet and a few ES modules.
 - **SQLite** in WAL mode (`/var/lib/christmasquiz/quiz.sqlite3`). Every state change runs in a
   `BEGIN IMMEDIATE` transaction. Schema in `migrations/`, applied on start.
 - **Live updates**: a WebSocket per page, with automatic fallback to HTTPS long-polling when a network
@@ -23,7 +25,9 @@ Live at `https://mubar.uk/quiz` (a Raspberry Pi 5 behind Cloudflare Tunnel).
   team's marks and the leaderboard); teams and the display read only snapshots.
 - **Podium**: each team has a character (Father Christmas, an elf or John McClane, chosen per team
   under Teams and content). After every published round the display shows the table beside a podium,
-  and the characters move to their new steps.
+  and the standings fade in one team at a time from last place up, each team's row and character
+  together. The first published round introduces the characters in turn. Team pages hold back their
+  position until the reveal has played, and the host page can replay it.
 - **Final reveal**: publishing the last round (and the tie-breaker, when teams are level on points)
   switches the display to the final standings by itself. The podium fills from third place up, then the
   trophy turns gold with the winner's name. Team pages hold back positions until it ends, and the host
@@ -57,9 +61,9 @@ Then open `http://127.0.0.1:8991/quiz/host`, sign in and enable the event.
 | `QUIZ_DATA_DIR` | Folder for `quiz.sqlite3` and `backups/`. Outside the repository in production. |
 | `QUIZ_HOST`, `QUIZ_PORT` | Where uvicorn listens (`127.0.0.1:8991`). |
 | `QUIZ_BASE_PATH` | Public path prefix, `/quiz`. |
-| `QUIZ_PUBLIC_ORIGIN` | `https://mubar.uk`. Writes and WebSockets from other origins are refused. |
+| `QUIZ_PUBLIC_ORIGIN` | The site's origin, such as `https://quiz.example.com`. Writes and WebSockets from other origins are refused. |
 | `QUIZ_COOKIE_SECURE` | `1` behind HTTPS. |
-| `QUIZ_TRUSTED_PROXIES` | Addresses allowed to set `X-Real-IP` (nginx on the same Pi). |
+| `QUIZ_TRUSTED_PROXIES` | Addresses allowed to set `X-Real-IP` (nginx on the same machine). |
 | `QUIZ_BACKUP_KEEP` | How many backups to keep (60). |
 | `QUIZ_SECRET_KEY` | Random, 32+ characters; keys the session token hashes. |
 | `QUIZ_HOST_PASSWORD_HASH`, `QUIZ_SCORER_PASSWORD_HASH`, `QUIZ_DISPLAY_CODE_HASH` | scrypt hashes of the role PINs, never the PINs. |
@@ -72,7 +76,7 @@ Then open `http://127.0.0.1:8991/quiz/host`, sign in and enable the event.
 
 Covers round states, role permissions, team isolation, locking, emergency reopening, Fact or Fiction
 marking, half points, ranking and ties, snapshots, the tie-breaker, import/export, CSV, backups and
-the WebSocket and long-poll paths. `deploy/install.sh` runs the same tests on the Pi before installing.
+the WebSocket and long-poll paths. `deploy/install.sh` runs the same tests on the server before installing.
 
 ## `/quiz` base path
 
@@ -98,10 +102,10 @@ and `/quiz/health`. Cookies are scoped to `Path=/quiz`. nginx passes the path th
 | Settings | `/etc/christmasquiz/env` (root:christmasquiz 0640) |
 | Database | `/var/lib/christmasquiz/quiz.sqlite3` |
 | Backups | `/var/lib/christmasquiz/backups/` |
-| Logs | `journalctl -u christmasquiz` (nginx: `/var/log/nginx/mubar.uk.access.log`) |
+| Logs | `journalctl -u christmasquiz`, plus nginx's access log |
 | Admin command | `sudo christmasquiz-admin --help` |
 
-Install or update from a checkout on the Pi:
+Install or update from a checkout on the server (Debian or Raspberry Pi OS, with systemd):
 
 ```bash
 sudo deploy/install.sh --activate
@@ -112,12 +116,13 @@ The first run creates `/etc/christmasquiz/env` and prints the host, scorer and d
 or `sudo christmasquiz-admin set-password host --pin 4821` (4 to 8 digits), then
 `sudo systemctl restart christmasquiz`.
 
-## Cloudflare Tunnel routing
+## Reverse proxy
 
-The tunnel already sends all of `mubar.uk` to nginx on `127.0.0.1:8085`; nothing in
-`/etc/cloudflared` changes for the quiz. nginx's mubar.uk site (`~/private-sites/mubar-uk`) has a
-`/quiz` location proxying to `127.0.0.1:8991`, with a WebSocket location for `/quiz/api/live/ws`
-and its own rate limits (colleagues share an office address). `deploy/nginx-quiz.conf` is a reference copy.
+The app listens on `127.0.0.1` only; put nginx (or another proxy) in front for HTTPS. The site needs a
+`/quiz` location proxying to `127.0.0.1:8991`, a WebSocket location for `/quiz/api/live/ws`, and its
+own rate limits, roomy enough for colleagues who share one office address. `deploy/nginx-quiz.conf`
+is the configuration used in production. Cloudflare Tunnel in front of nginx needs nothing
+quiz-specific.
 
 ## Backup and restore
 
@@ -161,15 +166,18 @@ clearing them. Exports never contain PINs.
 
 ## Updating and rollback
 
-The Pi has a plain checkout in `~/christmasquiz` that the Mac pushes to (it has no GitHub login):
+Update the server's checkout (`git pull`, or push to it), then run the installer again:
 
 ```bash
-git push origin main && git push pi main        # remote "pi" = pi5:christmasquiz
-ssh pi5 'cd ~/christmasquiz && sudo deploy/install.sh --activate'
+sudo deploy/install.sh --activate
 ```
 
 Restarting keeps all state: rounds, answers, marks and sessions are in the database, and open pages
-reconnect by themselves. To roll back, check out the previous tag or commit and run the installer
+reconnect by themselves, reloading if the code has changed. To roll back, check out the previous tag or commit and run the installer
 again (`git checkout v1.0.0 && sudo deploy/install.sh --activate`). Migrations only ever add, so an older
 version runs against a newer database only if no migration was added in between; restore the backup
 from before the upgrade if one was.
+
+## Licence
+
+MIT: see `LICENSE`.

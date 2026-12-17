@@ -1,6 +1,6 @@
 # Christmas quiz web app. Installed by deploy/install.sh; settings in /etc/christmasquiz/env.
 [Unit]
-Description=Christmas quiz (https://mubar.uk/quiz) on 127.0.0.1:8991
+Description=Christmas quiz web app on 127.0.0.1:8991
 After=network.target
 
 [Service]

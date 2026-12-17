@@ -9,7 +9,7 @@ from pathlib import Path
 MIGRATIONS = Path(__file__).resolve().parent.parent / "migrations"
 
 DEFAULT_SETTINGS = {
-    "title": "DPIR Christmas Quiz",
+    "title": "Christmas Quiz",
     "event_enabled": "0",
     "show_question_text": "0",
     "display_final": "0",

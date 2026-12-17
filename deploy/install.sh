@@ -3,7 +3,7 @@
 #   sudo deploy/install.sh              account, code in /opt/christmasquiz, venv, tests, unit; nothing restarted
 #   sudo deploy/install.sh --activate   the same, then enable and (re)start christmasquiz.service
 # The first run creates /etc/christmasquiz/env and prints the new host, scorer and display credentials ONCE.
-# nginx is not touched here: the /quiz location lives in the mubar.uk site config (README "Cloudflare Tunnel").
+# nginx is not touched here: the /quiz location lives in the site's own nginx config (README "Reverse proxy").
 set -euo pipefail
 [ "$(id -u)" = 0 ] || { echo "run with sudo" >&2; exit 1; }
 SRC=$(cd "$(dirname "$0")/.." && pwd)
