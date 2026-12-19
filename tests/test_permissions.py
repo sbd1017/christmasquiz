@@ -25,6 +25,10 @@ HOST_ACTIONS = [
     ("/quiz/api/admin/teams/1/pin", {"pin": "9999"}),
     ("/quiz/api/admin/rounds", {"title": "Extra"}),
     ("/quiz/api/admin/import", {"config": {}}),
+    ("/quiz/api/host/slides/show", {"round_id": 1, "part": "questions"}),
+    ("/quiz/api/host/slides/next", {"slide": ""}),
+    ("/quiz/api/admin/media/1/image/remove", {}),
+    ("/quiz/api/admin/teams/1/link", {}),
 ]
 HOST_READS = ["/quiz/api/host/state", "/quiz/api/host/answers.csv", "/quiz/api/host/scores.csv",
               "/quiz/api/host/backup.sqlite3", "/quiz/api/admin/content", "/quiz/api/admin/export.json"]

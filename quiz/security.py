@@ -45,6 +45,12 @@ def token_hash(secret_key: str, token: str) -> str:
     return hmac.new(secret_key.encode(), token.encode(), hashlib.sha256).hexdigest()
 
 
+def join_token(secret_key: str, slug: str, nonce: str) -> str:
+    """The secret part of a team's join link: worked out when needed, so it isn't stored anywhere."""
+    digest = hmac.new(secret_key.encode(), f"join|{slug}|{nonce}".encode(), hashlib.sha256).digest()
+    return base64.urlsafe_b64encode(digest[:18]).decode()
+
+
 def create_session(conn, secret_key, role, team_id=None):
     token = secrets.token_urlsafe(32)
     csrf = secrets.token_urlsafe(24)

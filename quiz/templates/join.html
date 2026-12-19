@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block main %}
+{% if settings.event_enabled != "1" %}
+<p class="notice">{{ settings.closed_text }}</p>
+{% else %}
+<form class="login" id="login-form" data-kind="join" data-token="{{ token }}">
+  <h1>{{ team.name }}</h1>
+  <p class="form-error" id="login-error" role="alert" hidden></p>
+  <button type="submit" class="button primary">Join the quiz</button>
+  <p><a href="{{ base }}">Not your team?</a></p>
+</form>
+{% endif %}
+{% endblock %}
+{% block scripts %}<script type="module" src="{{ base }}/static/js/login.js?v={{ v }}"></script>{% endblock %}

@@ -1,11 +1,12 @@
 // Scoring: mark locked answers. Draft marks stay private until the host publishes.
+import { checkList, correctCell } from './check.js';
 import { Live, api, debounce, el, post, pts, toast, wireLogout } from './common.js';
 
 const app = document.getElementById('scorer-app');
 let overview = null;
 let detail = null;
 let roundId = null;
-let view = 'team';      // 'team' or 'question'
+let view = 'check';     // 'check' (answers that need a person), 'team' or 'question'
 let teamId = null;
 let questionId = null;
 let pendingRender = false;
@@ -39,12 +40,6 @@ function markButtons(team, comp) {
 function answerCell(team, comp) {
   const value = team.answers[String(comp.id)];
   return el('div', { class: value ? 'answer' : 'answer empty' }, value || 'No answer');
-}
-
-function correctCell(comp) {
-  return el('div', { class: 'small' },
-    el('div', { class: 'correct' }, el('strong', {}, comp.answer || '–')),
-    comp.accepted && comp.accepted.length ? el('div', { class: 'muted' }, `Also accept: ${comp.accepted.join('; ')}`) : null);
 }
 
 function row(title, team, comp) {
@@ -142,7 +137,9 @@ function render() {
   const tabs = el('div', { class: 'tabs', role: 'group', 'aria-label': 'Round' },
     ...rounds.map(r => el('button', { type: 'button', class: 'button small', 'aria-pressed': String(r.id === roundId),
       onclick: () => { roundId = r.id; loadAll(); } }, r.title)));
+  const waiting = detail && detail.id === roundId ? detail.to_check.length : 0;
   const viewTabs = el('div', { class: 'tabs', role: 'group', 'aria-label': 'View' },
+    el('button', { type: 'button', class: 'button small', 'aria-pressed': String(view === 'check'), onclick: () => { view = 'check'; render(); } }, `To check (${waiting})`),
     el('button', { type: 'button', class: 'button small', 'aria-pressed': String(view === 'team'), onclick: () => { view = 'team'; render(); } }, 'By team'),
     el('button', { type: 'button', class: 'button small', 'aria-pressed': String(view === 'question'), onclick: () => { view = 'question'; render(); } }, 'By question'));
   const nodes = [tabs];
@@ -160,7 +157,7 @@ function render() {
       }, el('span', {}, t.name), el('span', { class: t.marked ? 'yes' : 'no' }, t.marked ? `${pts(t.points)} ✓` : pts(t.points))))));
       nodes.push(viewTabs, status ? el('p', { class: 'notice' }, status) : '',
         el('div', { class: 'layout-2' }, el('aside', {}, el('h2', {}, 'Teams'), picker),
-          el('section', { class: 'panel' }, view === 'team' ? teamView() : questionView())));
+          el('section', { class: 'panel' }, view === 'check' ? checkList(detail, loadAll) : view === 'team' ? teamView() : questionView())));
     }
   }
   nodes.push(overviewTable() || '');

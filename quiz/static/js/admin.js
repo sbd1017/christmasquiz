@@ -1,5 +1,5 @@
 // Teams and content: settings, teams and PINs, rounds and questions, JSON import/export.
-import { api, base, confirmDialog, el, post, pts, toast, wireLogout } from './common.js';
+import { api, base, confirmDialog, el, mediaUrl, post, pts, toast, upload, wireLogout } from './common.js';
 
 const app = document.getElementById('admin-app');
 let data = null;
@@ -53,7 +53,7 @@ function settingsPanel() {
       el('div', {}, el('label', { for: 's-display-wait' }, 'Display before the quiz starts'), fields.display_waiting_text)),
     el('p', { class: 'check' }, showBox, showLabel),
     el('p', { class: 'muted small' }, 'Off by default: teams then see round names, question numbers and answer fields only, ' +
-      'and the questions themselves stay on the PowerPoint.'),
+      'and read the questions on the big screen.'),
     el('button', { type: 'submit', class: 'button primary' }, 'Save settings'));
   form.addEventListener('submit', event => {
     event.preventDefault();
@@ -93,6 +93,21 @@ async function changePin(team) {
   if (res) { lastPins = [{ name: team.name, pin: res.pin }]; render(); }
 }
 
+async function copyText(text, message) {
+  try {
+    await navigator.clipboard.writeText(text);
+    toast(message);
+  } catch { toast('The browser did not allow copying', true); }
+}
+
+const joinLink = t => location.origin + t.join_path;
+
+async function newLink(team) {
+  const ok = await confirmDialog({ title: `New link for ${team.name}?`, confirmText: 'Make a new link',
+    build: body => { body.append(el('p', {}, 'The old link stops working, and the team’s devices have to join again.')); } });
+  if (ok) run(post(`/api/admin/teams/${team.id}/link`), 'New link made. Copy it and send it to the team.');
+}
+
 function teamsPanel() {
   const rows = data.teams.map(t => {
     const name = input(`team-name-${t.id}`, t.name, { maxlength: '60', 'aria-label': `Name of ${t.name}` });
@@ -103,7 +118,10 @@ function teamsPanel() {
     return el('tr', {},
       el('td', {}, name),
       el('td', {}, mascot),
-      el('td', { class: 'small' }, `${base}/team/${t.slug}`),
+      el('td', {}, el('div', { class: 'actions tight' },
+        el('button', { type: 'button', class: 'button small primary', 'aria-label': `Copy join link for ${t.name}`,
+          onclick: () => copyText(joinLink(t), `Link copied for ${t.name}`) }, 'Copy link'),
+        el('button', { type: 'button', class: 'button small ghost', 'aria-label': `New join link for ${t.name}`, onclick: () => newLink(t) }, 'New link'))),
       el('td', {}, t.active ? el('span', { class: 'yes' }, 'Active') : el('span', { class: 'no' }, 'Disabled'),
         t.has_pin ? '' : el('div', { class: 'no small' }, 'No PIN')),
       el('td', {}, el('div', { class: 'actions tight' },
@@ -137,9 +155,13 @@ function teamsPanel() {
   return el('section', { class: 'panel' },
     el('h2', {}, 'Teams'),
     pinNotice(),
-    el('p', { class: 'muted small' }, 'PINs are stored only as hashes, so a forgotten PIN can’t be looked up: set a new one.'),
+    el('p', {}, 'Send each team its own join link. Opening it and pressing one button signs them in, with no PIN. ' +
+      'Anyone with the link can answer for that team.'),
+    data.teams.some(t => t.active) ? el('div', { class: 'actions' }, el('button', { type: 'button', class: 'button small', onclick: () =>
+      copyText(data.teams.filter(t => t.active).map(t => `${t.name}: ${joinLink(t)}`).join('\n'), 'All the links copied') }, 'Copy all the links')) : null,
+    el('p', { class: 'muted small' }, 'PINs still work from the quiz’s front page. They are stored only as hashes, so a forgotten PIN can’t be looked up: set a new one.'),
     el('div', { class: 'table-wrap' }, el('table', {},
-      el('thead', {}, el('tr', {}, el('th', {}, 'Name'), el('th', {}, 'Podium character'), el('th', {}, 'Address'), el('th', {}, 'Status'), el('th', {}, 'Actions'))),
+      el('thead', {}, el('tr', {}, el('th', {}, 'Name'), el('th', {}, 'Podium character'), el('th', {}, 'Join link'), el('th', {}, 'Status'), el('th', {}, 'Actions'))),
       el('tbody', {}, ...rows))),
     form);
 }
@@ -235,9 +257,59 @@ function questionEditor(round, q, number, onDone) {
     el('h3', {}, q.id ? `Question ${number}` : 'New question'),
     el('div', { class: 'grid-form' },
       el('div', {}, el('label', { for: `${key}-type` }, 'Question type'), type),
-      el('div', {}, el('label', { for: `${key}-prompt` }, 'Question text (hidden from teams unless the setting is on)'), prompt)),
+      el('div', {}, el('label', { for: `${key}-prompt` }, 'Question text (shown on the big screen)'), prompt)),
     compBox,
+    q.id ? mediaEditor(q) : el('p', { class: 'muted small' }, 'Add the question first, then its picture or sound clip.'),
     el('div', { class: 'actions' }, save, ...extra));
+}
+
+const MEDIA = {
+  image: { title: 'Picture', accept: 'image/jpeg,image/png,image/webp,image/gif', limit: 10, hint: 'JPEG, PNG, WebP or GIF, up to 10 MB' },
+  audio: { title: 'Sound clip', accept: '.mp3,.m4a,.ogg,.wav,audio/*', limit: 20, hint: 'MP3, M4A, OGG or WAV, up to 20 MB' },
+};
+
+// A question's picture and clip. Saved as soon as a file is chosen, without redrawing the page, so
+// wording being typed into the same question isn't lost.
+function mediaEditor(q) {
+  const box = kind => {
+    const { title, accept, limit, hint } = MEDIA[kind];
+    const id = `q${q.id}-${kind}`;
+    const holder = el('div', { class: 'media-box' });
+    const draw = (busy = '') => {
+      const file = el('input', { type: 'file', id, accept, disabled: !!busy });
+      file.addEventListener('change', async () => {
+        const chosen = file.files[0];
+        if (!chosen) return;
+        if (chosen.size > limit * 1e6) { toast(`That file is too large: the limit is ${limit} MB`, true); draw(); return; }
+        draw('Uploading…');
+        try {
+          const res = await upload(`/api/admin/media/${q.id}/${kind}`, chosen);
+          q[kind] = res.name;
+          data.media[res.name] = res.original;
+          toast(`${title} saved`);
+        } catch (err) { toast(err.message, true); }
+        draw();
+      });
+      const name = q[kind];
+      holder.replaceChildren(...[
+        el('label', { for: id }, title),
+        name && kind === 'image' ? el('img', { src: mediaUrl(name), alt: `Picture for this question: ${data.media[name] || ''}` }) : null,
+        name && kind === 'audio' ? el('audio', { src: mediaUrl(name), controls: true, preload: 'none' }) : null,
+        name ? el('div', { class: 'small' }, data.media[name] || '', ' ', el('button', { type: 'button', class: 'button small ghost', onclick: async () => {
+          try {
+            await post(`/api/admin/media/${q.id}/${kind}/remove`);
+            q[kind] = null;
+            toast(`${title} removed`);
+          } catch (err) { toast(err.message, true); }
+          draw();
+        } }, `Remove ${title.toLowerCase()}`)) : null,
+        file, el('div', { class: 'muted small' }, busy || hint),
+      ].filter(Boolean));
+    };
+    draw();
+    return holder;
+  };
+  return el('div', { class: 'media-row' }, box('image'), box('audio'));
 }
 
 const openRounds = new Set();
@@ -332,6 +404,7 @@ function importPanel() {
     out.push(el('div', { class: 'notice' },
       el('p', {}, el('strong', {}, `Valid: “${s.title}”, ${s.rounds.length} rounds, ${pts(s.total_points)} points` +
         (s.teams === null ? ', teams unchanged.' : `, ${s.teams} teams.`))),
+      importCheck.missing_media ? el('p', { class: 'no' }, `${importCheck.missing_media} pictures or clips in this file aren’t on this server and will be left out.`) : null,
       el('ul', {}, ...s.rounds.map(r => el('li', {}, `${r.title}: ${r.questions} questions, ${pts(r.points)} points`)))));
     out.push(el('button', { type: 'button', class: 'button danger', onclick: async () => {
       const result = await confirmDialog({

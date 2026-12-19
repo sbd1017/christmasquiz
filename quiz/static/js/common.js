@@ -11,15 +11,19 @@ export class ApiError extends Error {
   }
 }
 
-export async function api(path, { method = 'GET', body, signal } = {}) {
+export async function api(path, { method = 'GET', body, file, signal } = {}) {
   const headers = { Accept: 'application/json' };
   if (body !== undefined) headers['Content-Type'] = 'application/json';
+  if (file) {
+    headers['Content-Type'] = 'application/octet-stream';
+    headers['X-File-Name'] = encodeURIComponent(file.name.slice(0, 120));
+  }
   if (method !== 'GET') headers['X-CSRF-Token'] = csrf;
   let res;
   try {
     res = await fetch(base + path, {
       method, headers, signal, credentials: 'same-origin', cache: 'no-store',
-      body: body === undefined ? undefined : JSON.stringify(body),
+      body: file || (body === undefined ? undefined : JSON.stringify(body)),
     });
   } catch (err) {
     if (err.name === 'AbortError') throw err;
@@ -36,6 +40,8 @@ export async function api(path, { method = 'GET', body, signal } = {}) {
 }
 
 export const post = (path, body = {}) => api(path, { method: 'POST', body });
+export const upload = (path, file) => api(path, { method: 'POST', file });
+export const mediaUrl = name => `${base}/api/media/${name}`;
 
 // el('p', {class: 'x', onclick: fn}, 'text', child) -> element. Text is always set as text, never HTML.
 export function el(tag, attrs = {}, ...children) {

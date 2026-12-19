@@ -2,7 +2,7 @@
 
 from fastapi import APIRouter, Depends, Request
 
-from .. import db, game
+from .. import db, game, slides
 from ..content import team_mascots
 from ..deps import get_conn, require
 
@@ -31,8 +31,11 @@ def display_state(conn) -> dict:
     open_rounds = [r["title"] for r in rounds if r["state"] == "OPEN" and (r["opened_at"] or "") > since]
     checking = [r["title"] for r in rounds if r["state"] in ("LOCKED", "SCORING") and (r["locked_at"] or "") > since]
     final = game.final_state(conn) if board else None
+    slide = slides.display_view(conn)
     if final:
         mode = "final"
+    elif slide:
+        mode = "slide"
     elif open_rounds:
         mode = "in_progress"
     elif checking:
@@ -51,6 +54,8 @@ def display_state(conn) -> dict:
                      "counts_in_total": snap.get("counts_in_total", True)} if snap else None,
         "leaderboard": board,
         "final": final,
+        "slide": slide if mode == "slide" else None,
+        "has_clips": slides.has_clips(conn),
         "reveal": game.reveal_state(conn, board) if mode == "leaderboard" else None,
     }
 

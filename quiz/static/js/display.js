@@ -1,5 +1,5 @@
-// Full-screen scoreboard. Shows published results only.
-import { Live, api, debounce, el, pts } from './common.js';
+// The big screen: questions and answers as the host moves through them, and published standings.
+import { Live, api, debounce, el, mediaUrl, pts } from './common.js';
 
 const app = document.getElementById('display-app');
 // The reveal being played (final standings, or standings fading in after a publish), when it started on
@@ -11,6 +11,8 @@ let timers = [];
 function art(id) {
   return document.getElementById(id).content.firstElementChild.cloneNode(true);
 }
+
+const points = n => `${pts(n)} point${n === 1 ? '' : 's'}`;
 
 function ordinal(n) {
   const tens = n % 100;
@@ -52,7 +54,7 @@ function podium(board, sequence) {
       el('div', { class: 'podium-step' }, el('span', {}, row.rank))))),
     el('div', { class: 'podium-labels' }, ...rows.map(row => el('div', { class: 'podium-label', 'data-rank': row.rank, 'data-name': row.name },
       el('p', { class: 'podium-name' }, row.name),
-      el('p', { class: 'podium-points' }, `${pts(row.total)} points`)))));
+      el('p', { class: 'podium-points' }, points(row.total))))));
 }
 
 // ---- final standings: they reveal themselves, then the trophy goes gold for the winner ----
@@ -64,7 +66,7 @@ function celebration(board) {
     el('p', { class: 'winner-label wait-only' }, 'And the winner is…'),
     el('p', { class: 'winner-label won-only' }, winners.length > 1 ? 'Joint winners' : 'Winners'),
     el('p', { class: 'winner-name won-only' }, winners.map(w => w.name).join(' & ')),
-    el('p', { class: 'winner-points won-only' }, `${pts(winners[0].total)} points${onTiebreak ? ', won on the tie-breaker' : ''}`));
+    el('p', { class: 'winner-points won-only' }, `${points(winners[0].total)}${onTiebreak ? ', won on the tie-breaker' : ''}`));
 }
 
 function finalView(data) {
@@ -149,8 +151,164 @@ function playReveal(data, r) {
   }
 }
 
+// ---- question and answer slides ----
+
+// The largest text, between max and min (in vh), that fits the element's space.
+function fit(node) {
+  const { max, min } = node.dataset;
+  for (let size = Number(max); size >= Number(min); size -= .2) {
+    node.style.fontSize = `${size}vh`;
+    if (node.scrollHeight <= node.clientHeight + 1 && node.scrollWidth <= node.clientWidth + 1) return;
+  }
+}
+
+const fitted = (cls, max, min, ...children) => el('div', { class: `fit ${cls}`, 'data-max': String(max), 'data-min': String(min) }, ...children);
+const picture = (name, alt, cls = 'slide-image') => el('div', { class: cls }, el('img', { src: mediaUrl(name), alt }));
+
+function recap(s) {
+  if (s.recap.every(q => q.image)) {
+    const grid = el('ol', { class: 'recap-pictures' }, ...s.recap.map(q => el('li', {},
+      picture(q.image, `Picture for question ${q.number}`, 'recap-picture'), el('span', { class: 'recap-number' }, q.number))));
+    grid.style.setProperty('--across', Math.ceil(s.recap.length / (s.recap.length > 4 ? 2 : 1)));
+    return grid;
+  }
+  return fitted('recap-list', 4.4, 1.6, el('ol', {}, ...s.recap.map(q => el('li', {}, el('span', { class: 'recap-number' }, q.number),
+    el('span', {}, q.prompt || `Question ${q.number}`)))));
+}
+
+function slideBody(s) {
+  if (s.kind === 'round') {
+    const facts = [`${s.questions} question${s.questions === 1 ? '' : 's'}`, s.points ? points(s.points) : ''].filter(Boolean);
+    return el('div', { class: 'slide-title' }, el('h1', {}, s.round_title), el('p', {}, facts.join(' · ')));
+  }
+  if (s.kind === 'answers') return el('div', { class: 'slide-title' }, el('h1', {}, 'The answers'), el('p', {}, s.round_title));
+  if (s.kind === 'recap') return recap(s);
+  const text = [];
+  if (s.kind === 'answer') {
+    if (s.prompt) text.push(el('p', { class: 'slide-asked' }, s.prompt));
+    text.push(...s.answers.map(a => el('p', { class: 'slide-answer' }, a.label ? el('span', { class: 'slide-label' }, a.label) : null, a.answer || '–')));
+  } else {
+    if (s.prompt || !s.image) text.push(el('p', { class: 'slide-prompt' }, s.prompt || `Question ${s.number}`));
+    if (s.fact_fiction) text.push(el('p', { class: 'slide-asked' }, 'Fact or fiction?'));
+    if (s.fields.length) text.push(el('p', { class: 'slide-asked' }, s.fields.join(' · ')));
+  }
+  if (s.audio) text.push(el('div', { class: 'clip', id: 'clip', 'aria-hidden': 'true' }, ...[1, 2, 3, 4, 5].map(() => el('i', {}))));
+  return el('div', { class: `slide-body${s.image ? ' with-image' : ''}${text.length ? '' : ' image-only'}` },
+    s.image ? picture(s.image, `Picture for question ${s.number}`) : null,
+    text.length ? fitted('slide-text', s.image ? 6 : 8, 2, ...text) : null);
+}
+
+function slideView(s) {
+  if (s.kind === 'round' || s.kind === 'answers') return [slideBody(s)];
+  const where = s.kind === 'recap' ? 'All questions' : `${s.kind === 'answer' ? 'Answer' : 'Question'} ${s.number} of ${s.questions}`;
+  return [el('header', { class: 'slide-head' }, el('h1', { class: 'display-title' }, s.round_title),
+    s.kind === 'answer' ? null : el('span', { class: `slide-state${s.open ? ' open' : ''}` }, s.open ? 'Answers open' : 'Answers closed'),
+    el('span', { class: 'slide-count' }, where)), slideBody(s)];
+}
+
+// ---- sound: clips the host starts. Browsers stay silent until somebody has clicked the page once. ----
+
+const sound = new Audio();
+sound.preload = 'auto';
+let clipStarted = null;
+let preloaded = [];
+let soundOn = !!(navigator.userActivation && navigator.userActivation.hasBeenActive);
+const soundButton = el('button', { type: 'button', class: 'sound-button', hidden: true }, 'Click to turn on sound');
+document.body.append(soundButton);
+
+function showClip() {
+  const clip = document.getElementById('clip');
+  if (clip) clip.classList.toggle('playing', !sound.paused && !sound.ended);
+}
+for (const name of ['playing', 'pause', 'ended']) sound.addEventListener(name, showClip);
+
+async function playClip() {
+  try {
+    await sound.play();
+    soundOn = true;             // allowed without a click, so there's nothing to turn on
+    soundButton.hidden = true;
+  } catch (err) {
+    if (err.name !== 'NotAllowedError') return;
+    soundOn = false;
+    soundButton.hidden = false;
+  }
+}
+
+function chime() {
+  const ctx = new AudioContext();
+  const gain = ctx.createGain();
+  gain.connect(ctx.destination);
+  gain.gain.setValueAtTime(.2, ctx.currentTime);
+  gain.gain.exponentialRampToValueAtTime(.001, ctx.currentTime + .9);
+  for (const [i, pitch] of [659, 880].entries()) {
+    const tone = ctx.createOscillator();
+    tone.frequency.value = pitch;
+    tone.connect(gain);
+    tone.start(ctx.currentTime + i * .15);
+    tone.stop(ctx.currentTime + .9);
+  }
+  setTimeout(() => ctx.close(), 1200);
+}
+
+document.addEventListener('click', () => {
+  if (soundOn) return;
+  soundOn = true;
+  soundButton.hidden = true;
+  if (clipStarted) playClip();
+  else if (lastData && lastData.has_clips) chime();      // lets the host hear that sound is getting through
+});
+
+function updateSound(data) {
+  soundButton.hidden = soundOn || !data.has_clips || !['waiting', 'slide'].includes(data.mode);   // never over standings
+  const s = data.slide;
+  if (s && s.audio && sound.dataset.name !== s.audio) {
+    sound.dataset.name = s.audio;
+    sound.src = mediaUrl(s.audio);
+  }
+  const started = s && s.clip ? s.clip.started : null;
+  if (started === clipStarted) return;
+  clipStarted = started;
+  sound.pause();
+  // A screen that joins late stays quiet rather than starting a clip everyone else has heard.
+  if (started && s.clip.elapsed < 10000) {
+    sound.currentTime = 0;
+    playClip();
+  }
+}
+
+let drawnSlide = null;
+let drawnId = null;
+
+function renderSlide(data) {
+  const { clip, preload, ...shown } = data.slide;
+  preloaded = preload.map(name => {
+    const node = /\.(mp3|m4a|ogg|wav)$/.test(name) ? new Audio() : new Image();
+    node.src = mediaUrl(name);
+    return node;
+  });
+  const key = JSON.stringify(shown);
+  if (key === drawnSlide) return;      // nothing on this slide changed: leave it be
+  app.className = `display slide-mode${drawnId === shown.id ? '' : ' arriving'}`;
+  app.replaceChildren(...slideView(shown));
+  app.querySelectorAll('.fit').forEach(fit);
+  drawnSlide = key;
+  drawnId = shown.id;
+  showClip();
+}
+
+window.addEventListener('resize', debounce(() => app.querySelectorAll('.fit').forEach(fit), 150));
+
 function render(data) {
   lastData = data;
+  updateSound(data);
+  if (data.mode === 'slide') {
+    timers.forEach(clearTimeout);
+    timers = [];
+    renderSlide(data);
+    return;
+  }
+  drawnSlide = drawnId = null;
+  app.className = 'display';
   timers.forEach(clearTimeout);
   timers = [];
   const reveal = currentReveal(data);

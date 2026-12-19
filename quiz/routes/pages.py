@@ -5,6 +5,7 @@ from fastapi.responses import RedirectResponse
 
 from .. import db
 from ..deps import get_conn, session_for
+from .auth import team_for_link
 
 router = APIRouter()
 
@@ -37,6 +38,21 @@ def team_page(slug: str, request: Request, conn=Depends(get_conn)):
     if session and session["team_id"] == team["id"]:
         return render(request, "team.html", conn=conn, team=team, csrf=session["csrf"], page="team")
     return render(request, "team_login.html", conn=conn, team=team, page="team-login")
+
+
+@router.get("/join/{token}")
+def join_page(token: str, request: Request, conn=Depends(get_conn)):
+    settings = request.app.state.settings
+    team = team_for_link(conn, settings.secret_key, token)
+    if team is None:
+        page = render(request, "message.html", conn=conn, heading="This link no longer works",
+                      message="Ask the quiz host for a new one, or choose your team and enter its PIN.")
+        page.status_code = 404
+        return page
+    session = session_for(request, conn, "team")
+    if session and session["team_id"] == team["id"]:
+        return RedirectResponse(f"{settings.base_path}/team/{team['slug']}", status_code=303)
+    return render(request, "join.html", conn=conn, team=team, token=token, page="team-login")
 
 
 def _role_page(request, conn, role, template, accept=None):

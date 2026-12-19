@@ -10,7 +10,10 @@ if (form) {
     button.disabled = true;
     error.hidden = true;
     try {
-      if (form.dataset.kind === 'team') {
+      if (form.dataset.kind === 'join') {
+        const res = await post('/api/team/join', { token: form.dataset.token });
+        location.replace(res.url);
+      } else if (form.dataset.kind === 'team') {
         const res = await post('/api/team/login', { slug: form.dataset.slug, pin: form.pin.value });
         location.replace(res.url);
       } else {
@@ -22,8 +25,7 @@ if (form) {
       error.hidden = false;
       button.disabled = false;
       const input = form.querySelector('input');
-      input.select();
-      input.focus();
+      if (input) { input.select(); input.focus(); }
     }
   });
 }

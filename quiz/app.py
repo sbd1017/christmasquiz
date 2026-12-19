@@ -11,7 +11,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from starlette.exceptions import HTTPException
 
-from . import db
+from . import db, media
 from .config import Settings, load_settings
 from .errors import QuizError
 from .live import Hub
@@ -19,10 +19,12 @@ from .routes import admin, auth, display, host, live, pages, scorer, team
 from .security import LoginLimiter
 
 HERE = Path(__file__).resolve().parent
-MAX_BODY = 1_000_000   # bytes; the JSON import is the largest request
+MAX_BODY = 1_000_000   # bytes; the JSON import is the largest request apart from pictures and clips
+MAX_UPLOAD = max(media.MAX_SIZE.values())
 
 # Pages and API are same-origin only. connect-src 'self' covers the WebSocket in current browsers.
-CSP = ("default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; "
+CSP = ("default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; media-src 'self'; "
+       "connect-src 'self'; "
        "form-action 'self'; base-uri 'none'; frame-ancestors 'none'")
 SECURITY_HEADERS = {
     "Content-Security-Policy": CSP,
@@ -73,11 +75,14 @@ def create_app(settings: Settings = None) -> FastAPI:
 
     base = settings.base_path
     static_prefix = f"{base}/static/"
+    upload_prefix = f"{base}/api/admin/media/"
+    media_prefix = f"{base}/api/media/"
 
     @app.middleware("http")
     async def headers(request: Request, call_next):
         length = request.headers.get("content-length")
-        if length and (not length.isdigit() or int(length) > MAX_BODY):
+        limit = MAX_UPLOAD if request.url.path.startswith(upload_prefix) else MAX_BODY
+        if length and (not length.isdigit() or int(length) > limit):
             return PlainTextResponse("Request too large", status_code=413)
         response = await call_next(request)
         for name, value in SECURITY_HEADERS.items():
@@ -86,7 +91,7 @@ def create_app(settings: Settings = None) -> FastAPI:
             response.headers.setdefault("Strict-Transport-Security", "max-age=31536000")
         if request.url.path.startswith(static_prefix) and request.query_params.get("v"):
             response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
-        else:
+        elif not (request.url.path.startswith(media_prefix) and response.status_code in (200, 206, 304)):
             # Live quiz state must never come from a cache.
             response.headers["Cache-Control"] = "no-store"
         return response
@@ -110,5 +115,6 @@ def create_app(settings: Settings = None) -> FastAPI:
 
     for module in (pages, auth, team, host, admin, scorer, display, live):
         app.include_router(module.router, prefix=base)
+    app.include_router(admin.media_router, prefix=base)
     app.mount(static_prefix.rstrip("/"), StaticFiles(directory=HERE / "static"), name="static")
     return app

@@ -15,6 +15,8 @@ DEFAULT_SETTINGS = {
     "display_final": "0",
     "final_at": "",   # when the final standings started their reveal on the display
     "reveal_at": "",  # when the latest standings started fading in on the display
+    "slide": "",      # the question or answer the host has put on the display (quiz/slides.py)
+    "clip_at": "",    # when that slide's sound clip was started
     "closed_text": "The quiz is not currently open",
     "team_waiting_text": "Waiting for the host to open the next round",
     "display_waiting_text": "Waiting for the quiz to start",

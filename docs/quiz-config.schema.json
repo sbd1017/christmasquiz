@@ -92,6 +92,34 @@
           "default": null,
           "description": "Answer fields. Optional for text, fact_fiction and tiebreaker questions; required for multi_text.",
           "title": "Components"
+        },
+        "image": {
+          "anyOf": [
+            {
+              "pattern": "^[0-9a-f]{32}\\.(png|jpg|webp|gif|mp3|m4a|ogg|wav)$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Picture for the display, as exported. Must already be on the server.",
+          "title": "Image"
+        },
+        "audio": {
+          "anyOf": [
+            {
+              "pattern": "^[0-9a-f]{32}\\.(png|jpg|webp|gif|mp3|m4a|ogg|wav)$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Sound clip for the display, as exported. Must already be on the server.",
+          "title": "Audio"
         }
       },
       "required": [

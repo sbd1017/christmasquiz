@@ -7,9 +7,10 @@ import logging
 from fastapi import APIRouter, Body, Depends, HTTPException, Request
 from fastapi.responses import FileResponse, Response
 
-from .. import db, game
+from .. import db, game, slides
 from ..content import load_content
 from ..deps import get_conn, require
+from .display import display_board
 
 router = APIRouter()
 log = logging.getLogger("quiz")
@@ -52,11 +53,14 @@ def host_state(conn, hub, backup_dir) -> dict:
             "published_at": rnd["published_at"], "teams": team_rows,
         })
     snap = game.latest_snapshot(conn)
+    playing = game.final_state(conn) or game.reveal_state(conn, display_board(conn, snap)) if snap else None
     return {
         "title": settings["title"],
         "event_enabled": settings["event_enabled"] == "1",
         "display_final": settings["display_final"] == "1",
         "final": game.final_state(conn),
+        "slides": slides.host_view(conn),
+        "reveal_left_ms": max(playing["done_at"] - playing["elapsed"], 0) if playing else 0,
         "show_question_text": settings["show_question_text"] == "1",
         "teams": [{**t, "devices": devices.get(t["id"], 0)} for t in teams],
         "rounds": rounds,
@@ -107,6 +111,39 @@ def replay_reveal(request: Request, session=Depends(host_only), conn=Depends(get
         game.start_reveal(conn, detail="replayed by the host")
     request.app.state.hub.publish(EVERYONE, {"type": "state"})
     return {"ok": True}
+
+
+@router.post("/api/host/slides/show")
+def show_slides(request: Request, round_id: int = Body(), part: str = Body(max_length=20),
+                session=Depends(host_only), conn=Depends(get_conn)):
+    """Put the first slide of a round's questions or answers on the display."""
+    with db.transaction(conn):
+        slides.show_section(conn, round_id, part)
+    request.app.state.hub.publish({"host", "display"}, {"type": "state"})
+    return {"ok": True}
+
+
+@router.post("/api/host/slides/{action}")
+def slide_action(action: str, request: Request, slide: str = Body(default="", max_length=1000),
+                 confirm: bool = Body(default=False), session=Depends(host_only), conn=Depends(get_conn)):
+    """next and back name the point they move on from; play and stop are for the slide's sound clip."""
+    done = {}
+    with db.transaction(conn):
+        if action == "next":
+            done = slides.advance(conn, slide, confirm)
+        elif action == "back":
+            slides.back(conn, slide)
+        elif action in ("play", "stop"):
+            slides.set_clip(conn, action == "play")
+        elif action == "hide":
+            slides.hide(conn)
+        else:
+            raise HTTPException(404, "Not found")
+    if done.get("action") == "lock":
+        backup(request, f"lock-round-{done['round_id']}")
+    to = EVERYONE if done.get("action") in ("open", "lock", "publish", "final") else {"host", "display"}
+    request.app.state.hub.publish(to, {"type": "state"})
+    return {"ok": True, **done}
 
 
 @router.post("/api/host/rounds/{round_id}/{action}")

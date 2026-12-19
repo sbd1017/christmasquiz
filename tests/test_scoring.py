@@ -99,7 +99,8 @@ def test_team_cannot_be_completed_with_missing_marks(quiz):
 
 def test_draft_scores_stay_hidden_until_published(quiz):
     host, scorer, display = quiz.role("host"), quiz.role("scorer"), quiz.role("display")
-    rid, comps = run_round(quiz, host, FILMS, {"sample-team-a": {0: "Elf"}, "sample-team-b": {0: "Jingle"}})
+    rid, comps = run_round(quiz, host, FILMS, {"sample-team-a": {0: "Elf"}, "sample-team-b": {0: "Jingle"},
+                                               "sample-team-c": {0: "Scrooged"}, "sample-team-d": {0: "Scrooged"}})
     team_a = quiz.team("sample-team-a")
     mark_all(quiz, scorer, rid, comps, "sample-team-a", 1)
     mark_all(quiz, scorer, rid, comps, "sample-team-b", 0.5)
@@ -204,7 +205,7 @@ def test_tiebreaker_answer_must_be_a_number(quiz):
 
 def test_blank_text_answers_score_zero_automatically(quiz):
     host, scorer = quiz.role("host"), quiz.role("scorer")
-    rid, comps = run_round(quiz, host, "Christmas Music", {"sample-team-a": {0: "Sample song 1"}})
+    rid, comps = run_round(quiz, host, "Christmas Music", {"sample-team-a": {0: "Something else"}})
     tid = quiz.team_id("sample-team-a")
     marks = {r["component_id"]: tuple(r) for r in quiz.conn().execute(
         "SELECT component_id, points, auto FROM marks WHERE team_id = ?", (tid,))}

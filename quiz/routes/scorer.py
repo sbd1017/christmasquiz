@@ -56,6 +56,8 @@ def round_detail(round_id: int, session=Depends(scorer), conn=Depends(get_conn))
             c["allowed"] = game.allowed_points(c) if c["points"] > 0 else []
     return {"id": round_id, "title": rnd["title"], "state": rnd["state"], "points": content["points"],
             "editable": rnd["state"] in game.MARKABLE_STATES, "questions": content["questions"], "teams": teams,
+            "to_check": game.to_check(conn, round_id) if rnd["state"] in game.MARKABLE_STATES else [],
+            "near_matches": game.near_matches(conn, round_id),
             "tiebreak": game.tiebreak_results(conn) if any(q["type"] == "tiebreaker" for q in content["questions"])
             else None}
 
@@ -71,6 +73,16 @@ def set_mark(request: Request, team_id: int = Body(), component_id: int = Body()
         result = game.set_mark(conn, team_id, component_id, points, actor=session["role"])
     _changed(request, team_id)
     return {"ok": True, **result}
+
+
+@router.post("/rounds/{round_id}/check")
+def check_answer(round_id: int, request: Request, component_id: int = Body(), value: str = Body(max_length=500),
+                 points: float = Body(), session=Depends(scorer), conn=Depends(get_conn)):
+    """Mark one unchecked answer, for every team that gave it."""
+    with db.transaction(conn):
+        teams = game.mark_same(conn, round_id, component_id, value, points, actor=session["role"])
+    _changed(request)
+    return {"ok": True, "teams": teams}
 
 
 @router.post("/rounds/{round_id}/teams/{team_id}/marked")

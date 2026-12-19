@@ -26,6 +26,10 @@ class Settings:
     def backup_dir(self) -> Path:
         return self.data_dir / "backups"
 
+    @property
+    def media_dir(self) -> Path:
+        return self.data_dir / "media"
+
 
 def load_settings(env=None) -> Settings:
     env = os.environ if env is None else env

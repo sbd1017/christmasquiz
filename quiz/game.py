@@ -4,7 +4,7 @@ import json
 import math
 from datetime import datetime, timezone
 
-from . import db
+from . import db, matching
 from .content import FACT_FICTION
 from .errors import Conflict, Forbidden, NotFound, QuizError
 from .ranking import leaderboard, tiebreak_distance
@@ -103,6 +103,12 @@ def save_answer(conn, team_id, component_id, value) -> dict:
         raise Conflict("The round is locked")
     value = clean_answer(comp["type"], value)
     saved_at = db.now()
+    if rnd["state"] != "OPEN":
+        # A reopened team: a mark belongs to the answer it was given for, so a new answer is marked afresh.
+        old = conn.execute("SELECT value FROM answers WHERE team_id = ? AND component_id = ?",
+                           (team_id, component_id)).fetchone()
+        if (old["value"] if old else "") != value:
+            conn.execute("DELETE FROM marks WHERE team_id = ? AND component_id = ?", (team_id, component_id))
     if value == "":
         conn.execute("DELETE FROM answers WHERE team_id = ? AND component_id = ?", (team_id, component_id))
     else:
@@ -204,14 +210,13 @@ def markable(comp) -> bool:
 
 
 def auto_mark(conn, round_id, team_id=None):
-    """Mark what needs no judgement: Fact or Fiction answers, and blank text fields (0).
+    """Mark what needs no judgement: Fact or Fiction, blank fields (0) and typed answers that clearly match.
 
-    A scorer's own mark is never overwritten. Text that has been answered is left for the scorer;
-    an automatic 0 is removed if a reopened team fills the field in.
+    A scorer's own mark is never overwritten. Any other typed answer is left for the scorer, and a team
+    with nothing left to check is signed off.
     """
     comps = [c for c in round_components(conn, round_id) if markable(c)]
     teams = [get_team(conn, team_id)] if team_id else active_teams(conn)
-    all_auto = all(c["type"] == "fact_fiction" for c in comps)
     for team in teams:
         answers = team_answers(conn, team["id"], round_id)
         for c in comps:
@@ -224,6 +229,8 @@ def auto_mark(conn, round_id, team_id=None):
                 points = c["points"] if given == c["answer"] else 0
             elif not given:
                 points = 0
+            elif matching.matches(given, c["answer"], c["accepted"]):
+                points = c["points"]
             else:
                 conn.execute("DELETE FROM marks WHERE team_id = ? AND component_id = ?", (team["id"], c["id"]))
                 continue
@@ -231,8 +238,57 @@ def auto_mark(conn, round_id, team_id=None):
                          "VALUES (?, ?, ?, 1, 'auto', ?) ON CONFLICT(team_id, component_id) DO UPDATE SET "
                          "points = excluded.points, auto = 1, marked_by = 'auto', marked_at = excluded.marked_at",
                          (team["id"], c["id"], points, db.now()))
-        if all_auto and not team_round(conn, team["id"], round_id)["reopened"]:
-            _upsert_team_round(conn, team["id"], round_id, marked=1, marked_at=db.now())
+        if comps:
+            sign_off_if_complete(conn, team["id"], round_id)
+
+
+def sign_off_if_complete(conn, team_id, round_id):
+    if not team_round(conn, team_id, round_id)["reopened"] and not missing_marks(conn, team_id, round_id):
+        _upsert_team_round(conn, team_id, round_id, marked=1, marked_at=db.now())
+
+
+def to_check(conn, round_id) -> list[dict]:
+    """Typed answers nobody has marked, the same answer from several teams together. Reopened teams wait."""
+    found = []
+    teams = [t for t in active_teams(conn) if not team_round(conn, t["id"], round_id)["reopened"]]
+    answers = {t["id"]: team_answers(conn, t["id"], round_id) for t in teams}
+    missing = {t["id"]: set(missing_marks(conn, t["id"], round_id)) for t in teams}
+    for c in round_components(conn, round_id):
+        groups = []
+        for t in teams:
+            given = answers[t["id"]].get(c["id"], {}).get("value", "")
+            if not given or c["id"] not in missing[t["id"]]:
+                continue
+            group = next((g for g in groups if matching.same(g["value"], given)), None)
+            if group:
+                group["teams"].append(t["id"])
+            else:
+                groups.append({"component_id": c["id"], "value": given, "teams": [t["id"]]})
+        found += groups
+    return found
+
+
+def near_matches(conn, round_id) -> list[dict]:
+    """Answers accepted automatically although the spelling differs, so the scorer can look them over."""
+    return [{"component_id": r["component_id"], "team_id": r["team_id"], "value": r["value"]}
+            for r in conn.execute(
+                "SELECT a.*, c.answer, c.accepted FROM marks m JOIN answers a ON a.team_id = m.team_id AND "
+                "a.component_id = m.component_id JOIN components c ON c.id = m.component_id "
+                "JOIN questions q ON q.id = c.question_id JOIN teams t ON t.id = m.team_id WHERE q.round_id = ? "
+                "AND m.auto = 1 AND m.points > 0 AND q.type != 'fact_fiction' AND t.active = 1 "
+                "ORDER BY q.position, c.position, t.position", (round_id,))
+            if not matching.exact(r["value"], r["answer"], r["accepted"])]
+
+
+def mark_same(conn, round_id, component_id, value, points, actor) -> list[int]:
+    """Give every unchecked team with this answer the same mark."""
+    group = next((g for g in to_check(conn, round_id)
+                  if g["component_id"] == component_id and matching.same(g["value"], value)), None)
+    if group is None:
+        raise Conflict("That answer has already been marked")
+    for team_id in group["teams"]:
+        set_mark(conn, team_id, component_id, points, actor)
+    return group["teams"]
 
 
 def allowed_points(comp):
@@ -263,6 +319,8 @@ def set_mark(conn, team_id, component_id, points, actor) -> dict:
     before = "unmarked" if old is None else f"{old['points']:g}"
     audit(conn, actor, "mark", team_id=team_id, round_id=rnd["id"],
           detail=f"field {component_id}: {before} -> {float(points):g}")
+    if old is None:
+        sign_off_if_complete(conn, team_id, rnd["id"])
     return {"round_id": rnd["id"], "points": float(points)}
 
 
@@ -422,6 +480,7 @@ def reset_quiz(conn, actor="host"):
     db.set_setting(conn, "display_final", 0)
     db.set_setting(conn, "final_at", "")
     db.set_setting(conn, "reveal_at", "")
+    db.set_setting(conn, "slide", "")
     audit(conn, actor, "reset quiz")
 
 
@@ -474,6 +533,7 @@ def reveal_state(conn, board):
 
 def start_reveal(conn, actor="host", detail=""):
     db.set_setting(conn, "reveal_at", db.now())
+    db.set_setting(conn, "slide", "")      # published standings take over from a question or answer slide
     if detail:
         audit(conn, actor, "replay the standings", detail=detail)
 
@@ -541,6 +601,7 @@ def final_ready(conn) -> bool:
 
 
 def start_final(conn, actor="host", detail=""):
+    db.set_setting(conn, "slide", "")      # the standings are what should be on screen now
     db.set_setting(conn, "display_final", 1)
     db.set_setting(conn, "final_at", db.now())
     audit(conn, actor, "show final standings", detail=detail)

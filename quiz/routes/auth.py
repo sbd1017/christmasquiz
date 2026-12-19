@@ -1,12 +1,14 @@
 """Signing in and out. Team and role PINs are checked against scrypt hashes."""
 
+import hmac
+
 from fastapi import APIRouter, Body, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse
 
 from .. import db
 from ..deps import check_login_request, client_ip, get_conn, require
 from ..game import audit
-from ..security import COOKIE_NAMES, create_session, delete_session, hash_secret, verify_secret
+from ..security import COOKIE_NAMES, create_session, delete_session, hash_secret, join_token, verify_secret
 
 router = APIRouter()
 
@@ -43,6 +45,31 @@ def team_login(request: Request, slug: str = Body(max_length=40), pin: str = Bod
         limiter.failed(ip, f"team:{slug}")
         raise HTTPException(401, "That PIN isn't right for this team")
     return _signed_in(request, conn, "team", team["id"], {"ok": True, "url": f"{request.app.state.settings.base_path}/team/{team['slug']}"})
+
+
+def team_for_link(conn, secret_key, token):
+    """The active team whose join link this is, or None."""
+    found = None
+    for team in conn.execute("SELECT id, slug, name, join_nonce FROM teams WHERE active = 1").fetchall():
+        if hmac.compare_digest(join_token(secret_key, team["slug"], team["join_nonce"]).encode(), token.encode()):
+            found = team
+    return found
+
+
+@router.post("/api/team/join")
+def team_join(request: Request, token: str = Body(embed=True, max_length=60), conn=Depends(get_conn)):
+    """Sign in with a join link. The page asks for a press first, so link previews and scanners don't sign in."""
+    check_login_request(request)
+    limiter, ip = request.app.state.limiter, client_ip(request)
+    _too_many(limiter, ip, "join")
+    settings = request.app.state.settings
+    if db.get_settings(conn)["event_enabled"] != "1":
+        raise HTTPException(403, db.get_settings(conn)["closed_text"])
+    team = team_for_link(conn, settings.secret_key, token)
+    if team is None:
+        limiter.failed(ip, "join")
+        raise HTTPException(401, "This link no longer works. Ask the quiz host for a new one.")
+    return _signed_in(request, conn, "team", team["id"], {"ok": True, "url": f"{settings.base_path}/team/{team['slug']}"})
 
 
 @router.post("/api/login/{role}")

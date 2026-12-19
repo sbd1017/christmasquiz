@@ -1,18 +1,21 @@
 """Content management for the host: settings, teams, PINs, rounds, questions, JSON import/export."""
 
 import json
+from urllib.parse import unquote
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Request
-from fastapi.responses import Response
+from fastapi.responses import FileResponse, Response
 from pydantic import ValidationError
 
-from .. import content, db, game
+from .. import content, db, game, media
 from ..content import Question, QuizConfig
 from ..deps import get_conn, require
+from ..security import join_token
 from .host import EVERYONE, backup
 
 router = APIRouter(prefix="/api/admin")
 host_only = require("host")
+media_router = APIRouter()
 
 
 def _changed(request):
@@ -27,7 +30,8 @@ def _question(data) -> Question:
 
 
 @router.get("/content")
-def get_content(session=Depends(host_only), conn=Depends(get_conn)):
+def get_content(request: Request, session=Depends(host_only), conn=Depends(get_conn)):
+    site = request.app.state.settings
     settings = db.get_settings(conn)
     rounds = content.load_content(conn)
     for r in rounds:
@@ -36,9 +40,12 @@ def get_content(session=Depends(host_only), conn=Depends(get_conn)):
     return {
         "settings": {k: settings[k] for k in ("title", "show_question_text", "closed_text", "team_waiting_text",
                                               "display_waiting_text")},
-        "teams": [{**dict(t), "has_pin": bool(t["pin_hash"]), "pin_hash": None, "mascot": mascots[t["id"]]}
+        "teams": [{**dict(t), "has_pin": bool(t["pin_hash"]), "pin_hash": None, "join_nonce": None,
+                   "mascot": mascots[t["id"]],
+                   "join_path": f"{site.base_path}/join/{join_token(site.secret_key, t['slug'], t['join_nonce'])}"}
                   for t in conn.execute("SELECT * FROM teams ORDER BY position")],
         "mascots": content.MASCOTS,
+        "media": media.originals(conn),
         "rounds": rounds,
         "has_results": content.has_results(conn),
     }
@@ -102,6 +109,15 @@ def set_pin(team_id: int, request: Request, pin: str = Body(default="", embed=Tr
         raise HTTPException(400, "A PIN is 4 to 8 digits") from None
     request.app.state.hub.publish({f"team:{team_id}", "host"}, {"type": "state"})
     return {"ok": True, "pin": pin}
+
+
+@router.post("/teams/{team_id}/link")
+def new_link(team_id: int, request: Request, session=Depends(host_only), conn=Depends(get_conn)):
+    with db.transaction(conn):
+        content.new_join_link(conn, team_id)
+        game.audit(conn, "host", "change join link", team_id=team_id)
+    request.app.state.hub.publish({f"team:{team_id}", "host"}, {"type": "state"})
+    return {"ok": True}
 
 
 @router.post("/teams/{team_id}/delete")
@@ -207,6 +223,51 @@ def move_question(question_id: int, request: Request, direction: str = Body(embe
     return {"ok": True}
 
 
+# ---- pictures and sound clips ----
+
+async def _upload(kind: str, request: Request, session=Depends(host_only)) -> bytes:
+    """The file is the request's body. Signed in first, then read no further than the limit."""
+    limit = media.MAX_SIZE.get(kind, 0)
+    data = bytearray()
+    async for chunk in request.stream():
+        data += chunk
+        if len(data) > limit:
+            raise HTTPException(413, f"That file is too large: the limit is {limit // 1_000_000} MB")
+    return bytes(data)
+
+
+@router.post("/media/{question_id}/{kind}")
+def upload_media(question_id: int, kind: str, request: Request, session=Depends(host_only),
+                 data: bytes = Depends(_upload), conn=Depends(get_conn)):
+    original = unquote(request.headers.get("x-file-name", ""))
+    with db.transaction(conn):
+        name = media.store(conn, request.app.state.settings.media_dir, kind, data, original)
+        media.attach(conn, question_id, kind, name)
+        game.audit(conn, "host", f"add {kind}", detail=f"question {question_id}")
+    _changed(request)
+    return {"ok": True, "name": name, "original": media.originals(conn)[name]}
+
+
+@router.post("/media/{question_id}/{kind}/remove")
+def remove_media(question_id: int, kind: str, request: Request, session=Depends(host_only), conn=Depends(get_conn)):
+    """Take it off the question. The file stays, because a backup may still refer to it."""
+    with db.transaction(conn):
+        media.attach(conn, question_id, kind, None)
+        game.audit(conn, "host", f"remove {kind}", detail=f"question {question_id}")
+    _changed(request)
+    return {"ok": True}
+
+
+@media_router.get("/api/media/{name}")
+def get_media(name: str, request: Request, session=Depends(require("display", "host")), conn=Depends(get_conn)):
+    """Never for teams: a round's pictures would otherwise be there to look at before it starts."""
+    path = request.app.state.settings.media_dir / name
+    if not any(media.known(conn, name, kind) for kind in media.KINDS) or not path.is_file():
+        raise HTTPException(404, "Not found")
+    return FileResponse(path, media_type=media.TYPES[path.suffix[1:]],
+                        headers={"Cache-Control": "private, max-age=86400, immutable"})
+
+
 # ---- JSON import and export ----
 
 @router.get("/export.json")
@@ -229,11 +290,11 @@ def _parse(config):
 
 
 @router.post("/import/validate")
-def validate_import(config: dict = Body(embed=True), session=Depends(host_only)):
+def validate_import(config: dict = Body(embed=True), session=Depends(host_only), conn=Depends(get_conn)):
     cfg, errors = _parse(config)
     if errors:
         return {"valid": False, "errors": errors}
-    return {"valid": True, "summary": content.summarise(cfg)}
+    return {"valid": True, "summary": content.summarise(cfg), "missing_media": content.missing_media(conn, cfg)}
 
 
 @router.post("/import")

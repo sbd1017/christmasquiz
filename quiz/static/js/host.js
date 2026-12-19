@@ -1,8 +1,11 @@
 // Host dashboard: event switch, round lifecycle, progress, emergency reopening, data.
+import { checkList } from './check.js';
 import { Live, api, base, confirmDialog, debounce, el, post, pts, time, toast, wireLogout } from './common.js';
 
 const app = document.getElementById('host-app');
 let state = null;
+let checking = null;     // the round whose answers still need checking, as the scoring page gets it
+let revealTimer;
 let focusRound = null;   // round whose team progress is shown
 
 const STATE_TEXT = { WAITING: 'Waiting', OPEN: 'Open', LOCKED: 'Locked', SCORING: 'Scoring',
@@ -111,6 +114,76 @@ function roundActions(r) {
     }, 'button small ghost'));
   }
   return out;
+}
+
+// ---- running the quiz: one button that always does the next thing ----
+
+async function slideAct(path, body, success) {
+  for (const b of document.querySelectorAll('#big-screen button')) b.disabled = true;   // one press, one move
+  const res = await act(path, body, success);
+  if (!res) await load();
+}
+
+async function pressNext() {
+  const { id, next } = state.slides;
+  const body = { slide: id };
+  if (next.action === 'lock') {
+    const round = state.rounds.find(r => r.id === next.round_id);
+    const ok = await confirmDialog({
+      title: `Lock “${round.title}”?`, confirmText: 'Lock the round',
+      build: box => {
+        box.append(el('p', {}, 'Teams can’t change their answers after this. Answers entered so far:'), answerCounts(round));
+      },
+    });
+    if (!ok) return;
+    body.confirm = true;
+  }
+  await slideAct('/api/host/slides/next', body);
+}
+
+const NEXT_NOTE = {
+  open: 'Teams can start answering, and the first question goes up.',
+  lock: 'Teams can’t change their answers after this. The answers come next.',
+  publish: 'Scores go out to the teams and the leaderboard comes up.',
+  final: 'The places are revealed from last to first.',
+};
+
+function screenPanel() {
+  const { id, current, next, rounds } = state.slides;
+  if (!rounds.length) return null;
+  const button = (key, text, onclick, cls, disabled) =>
+    el('button', { type: 'button', id: `slide-${key}`, class: cls, onclick, disabled: !!disabled }, text);
+  const move = action => () => slideAct(`/api/host/slides/${action}`, { slide: id });
+  const round = state.rounds.find(r => r.id === (current || next || {}).round_id);
+  const revealing = state.reveal_left_ms > 0;
+  const nodes = [el('p', { class: 'slide-now' }, el('strong', {}, current ? current.label
+    : state.final ? 'Final standings' : state.leaderboard ? 'Leaderboard' : 'Waiting screen'),
+  el('span', { class: 'muted small' }, current ? `${current.title}, ${current.part} · ${current.number} of ${current.count}` : 'On the big screen now'))];
+  nodes.push(el('div', { class: 'slide-buttons' },
+    button('back', 'Back', move('back'), 'button', !current || current.number === 1),
+    button('next', next ? next.label : 'End of the quiz', pressNext, 'button primary', !next || next.blocked || revealing)));
+  const note = revealing ? 'The standings are still coming in.'
+    : !next ? 'That’s everything. You can still show any round again below.'
+      : next.blocked || NEXT_NOTE[next.action] || (current && current.coming ? `Next: ${current.coming}` : '');
+  if (note) nodes.push(el('p', { class: next && next.blocked && !revealing ? 'no small' : 'muted small' }, note));
+  if (current && current.has_clip) {
+    nodes.push(el('div', { class: 'actions' }, button('play', 'Play clip', move('play'), 'button primary'),
+      button('stop', 'Stop clip', move('stop'), 'button')));
+  }
+  if (round && round.state === 'OPEN') nodes.push(el('h3', {}, 'Answers entered'), answerCounts(round));
+  const part = (r, name, text, blocked) => button(`${name}-${r.id}`, text,
+    () => slideAct('/api/host/slides/show', { round_id: r.id, part: name }), 'button small', blocked);
+  nodes.push(el('details', { id: 'slide-jump' }, el('summary', {}, 'Go to another round'),
+    el('ul', { class: 'slide-rounds' }, ...rounds.map(r => el('li', {}, el('span', {}, r.title),
+      el('div', { class: 'actions tight' }, part(r, 'questions', 'Questions'), part(r, 'answers', 'Answers', r.answers_blocked)),
+      r.answers_blocked.startsWith('Lock the round again') ? el('span', { class: 'no small' }, r.answers_blocked) : null))),
+    current ? button('hide', state.leaderboard ? 'Show the leaderboard' : 'Show the waiting screen', move('hide'), 'button small') : null));
+  return el('section', { class: 'panel', id: 'big-screen' }, el('h2', {}, 'Run the quiz'), ...nodes);
+}
+
+function checkPanel() {
+  if (!checking) return null;
+  return el('section', { class: 'panel', id: 'host-check' }, el('p', { class: 'muted small tight' }, checking.title), checkList(checking, load));
 }
 
 // ---- rendering ----
@@ -295,18 +368,26 @@ function auditPanel() {
 }
 
 function render() {
+  const focused = document.activeElement && document.activeElement.id;
   const open = [...document.querySelectorAll('details[open]')].map(d => d.id);
   const reopened = state.rounds.flatMap(r => r.teams.filter(t => t.reopened).map(t => `${teamName(t.team_id)} (${r.title})`));
   app.replaceChildren(...[
     reopened.length ? el('p', { class: 'notice', role: 'alert' }, `Emergency reopening in effect: ${reopened.join(', ')}`) : null,
-    eventPanel(), roundsPanel(), progressPanel(), tiebreakPanel(), leaderboardPanel(), dataPanel(), resetPanel(), auditPanel(),
+    screenPanel(), checkPanel(), eventPanel(), roundsPanel(), progressPanel(), tiebreakPanel(), leaderboardPanel(), dataPanel(), resetPanel(), auditPanel(),
   ].filter(Boolean));
   for (const id of open) { const d = document.getElementById(id); if (d) d.open = true; }
+  const again = focused && document.getElementById(focused);
+  if (again) again.focus({ preventScroll: true });
 }
 
 async function load() {
   try {
-    state = await api('/api/host/state');
+    const fresh = await api('/api/host/state');
+    const waiting = fresh.slides.to_check_round;
+    checking = waiting ? await api(`/api/scorer/rounds/${waiting}`) : null;
+    state = fresh;
+    clearTimeout(revealTimer);
+    if (state.reveal_left_ms > 0) revealTimer = setTimeout(load, state.reveal_left_ms + 200);   // Next comes back then
     if (!document.querySelector('dialog[open]')) render();
     return state;
   } catch (err) {

@@ -2,11 +2,12 @@
 
 import json
 import re
+import secrets
 from typing import Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from . import db
+from . import db, media
 from .errors import Conflict, NotFound, QuizError
 from .security import generate_pin, hash_secret
 
@@ -53,6 +54,10 @@ class Question(BaseModel):
     components: Optional[list[Component]] = Field(default=None, max_length=10,
                                                   description="Answer fields. Optional for text, fact_fiction and "
                                                               "tiebreaker questions; required for multi_text.")
+    image: Optional[str] = Field(default=None, pattern=media.NAME_RE,
+                                 description="Picture for the display, as exported. Must already be on the server.")
+    audio: Optional[str] = Field(default=None, pattern=media.NAME_RE,
+                                 description="Sound clip for the display, as exported. Must already be on the server.")
 
     @model_validator(mode="after")
     def _check_type(self):
@@ -214,11 +219,13 @@ def import_config(conn, cfg: QuizConfig, clear_results=False) -> dict:
     db.set_setting(conn, "display_final", 0)
     db.set_setting(conn, "final_at", "")
     db.set_setting(conn, "reveal_at", "")
+    db.set_setting(conn, "slide", "")
 
     new_pins = {}
     if cfg.teams is not None:
         old = {r["slug"]: r["pin_hash"] for r in conn.execute("SELECT slug, pin_hash FROM teams")}
         old_mascots = {r["slug"]: r["mascot"] for r in conn.execute("SELECT slug, mascot FROM teams")}
+        old_links = {r["slug"]: r["join_nonce"] for r in conn.execute("SELECT slug, join_nonce FROM teams")}
         conn.execute("DELETE FROM teams")
         for pos, team in enumerate(cfg.teams, 1):
             slug = team.slug or slugify(team.name)
@@ -230,9 +237,10 @@ def import_config(conn, cfg: QuizConfig, clear_results=False) -> dict:
                 pin = generate_pin()
                 new_pins[slug] = {"name": team.name, "pin": pin}
                 pin_hash = hash_secret(pin)
-            conn.execute("INSERT INTO teams (slug, name, pin_hash, active, position, created_at, mascot) "
-                         "VALUES (?, ?, ?, ?, ?, ?, ?)", (slug, team.name, pin_hash, int(team.active), pos, db.now(),
-                                                         team.mascot or old_mascots.get(slug)))
+            conn.execute("INSERT INTO teams (slug, name, pin_hash, active, position, created_at, mascot, join_nonce) "
+                         "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                         (slug, team.name, pin_hash, int(team.active), pos, db.now(),
+                          team.mascot or old_mascots.get(slug), old_links.get(slug, secrets.token_hex(8))))
 
     for pos, rnd in enumerate(cfg.rounds, 1):
         cur = conn.execute("INSERT INTO rounds (position, title, enabled, counts_in_total) VALUES (?, ?, ?, ?)",
@@ -242,9 +250,16 @@ def import_config(conn, cfg: QuizConfig, clear_results=False) -> dict:
     return new_pins
 
 
+def missing_media(conn, cfg: QuizConfig) -> int:
+    """Pictures and clips the file names that aren't on this server: they are left out of an import."""
+    return sum(1 for r in cfg.rounds for q in r.questions for kind in media.KINDS
+               if getattr(q, kind) and not media.known(conn, getattr(q, kind), kind))
+
+
 def _insert_question(conn, round_id, position, q: Question):
-    cur = conn.execute("INSERT INTO questions (round_id, position, type, prompt) VALUES (?, ?, ?, ?)",
-                       (round_id, position, q.type, q.prompt))
+    files = [getattr(q, kind) if media.known(conn, getattr(q, kind), kind) else None for kind in media.KINDS]
+    cur = conn.execute("INSERT INTO questions (round_id, position, type, prompt, image, audio) "
+                       "VALUES (?, ?, ?, ?, ?, ?)", (round_id, position, q.type, q.prompt, *files))
     for cpos, c in enumerate(q.components, 1):
         conn.execute("INSERT INTO components (question_id, position, label, points, step, answer, accepted) "
                      "VALUES (?, ?, ?, ?, ?, ?, ?)",
@@ -270,7 +285,7 @@ def export_config(conn) -> dict:
         "rounds": [{
             "title": r["title"], "enabled": r["enabled"], "counts_in_total": r["counts_in_total"],
             "questions": [{
-                "type": q["type"], "prompt": q["prompt"],
+                "type": q["type"], "prompt": q["prompt"], **{k: q[k] for k in media.KINDS if q[k]},
                 "components": [{k: c[k] for k in ("label", "points", "step", "answer", "accepted")}
                                for c in q["components"]],
             } for q in r["questions"]],
@@ -441,8 +456,9 @@ def create_team(conn, name, slug=None, pin=None) -> tuple:
         raise Conflict(f"A team already uses the address '{slug}'")
     pin = team.pin or generate_pin()
     pos = conn.execute("SELECT COALESCE(MAX(position), 0) + 1 FROM teams").fetchone()[0]
-    team_id = conn.execute("INSERT INTO teams (slug, name, pin_hash, active, position, created_at) "
-                           "VALUES (?, ?, ?, 1, ?, ?)", (slug, team.name, hash_secret(pin), pos, db.now())).lastrowid
+    team_id = conn.execute("INSERT INTO teams (slug, name, pin_hash, active, position, created_at, join_nonce) "
+                           "VALUES (?, ?, ?, 1, ?, ?, ?)", (slug, team.name, hash_secret(pin), pos, db.now(),
+                                                            secrets.token_hex(8))).lastrowid
     return team_id, pin
 
 
@@ -476,6 +492,13 @@ def set_team_pin(conn, team_id, pin=None) -> str:
     conn.execute("UPDATE teams SET pin_hash = ? WHERE id = ?", (hash_secret(pin), team_id))
     conn.execute("DELETE FROM sessions WHERE team_id = ?", (team_id,))   # signed-in devices must use the new PIN
     return pin
+
+
+def new_join_link(conn, team_id):
+    """End the team's old link and sign out whoever used it."""
+    if conn.execute("UPDATE teams SET join_nonce = ? WHERE id = ?", (secrets.token_hex(8), team_id)).rowcount == 0:
+        raise NotFound("No such team")
+    conn.execute("DELETE FROM sessions WHERE team_id = ?", (team_id,))
 
 
 def delete_team(conn, team_id):
