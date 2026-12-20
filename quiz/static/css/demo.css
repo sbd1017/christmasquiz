@@ -75,4 +75,5 @@ figcaption { color: var(--dim); font-size: .85rem; }
 }
 @media (max-width: 480px) {
   .running .bar nav a[href*="github.com"] { display: none; }   /* three links don't fit beside the title */
+  .running .bar h1 span { display: none; }
 }
