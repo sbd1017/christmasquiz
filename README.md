@@ -5,6 +5,9 @@ pictures and sound clips on the big screen, teams enter answers on their own dev
 are marked automatically, and a scoreboard shows the published standings. The questions can also stay
 in a slideshow, with the site used for answers and scores only.
 
+**Try it: [mubar.uk/quiz-demo](https://mubar.uk/quiz-demo/)**. You run a short quiz as the host and play it as one of the
+teams, with the host's phone, the big screen and the team's phone side by side.
+
 It was built for one office quiz, run from a Raspberry Pi 5 behind nginx and Cloudflare Tunnel, and
 runs anywhere Python 3.11 does. Teams sign in on their own phones or laptops, so it works for a room
 or for a quiz over Teams or Zoom with the slides shared.
@@ -61,6 +64,7 @@ quiz/live.py        WebSocket / long-poll event log     quiz/ranking.py  1, 2, 2
 quiz/security.py    hashing, sessions, login limits     quiz/cli.py      setup, PINs, backups, restore
 quiz/slides.py      what the display shows           quiz/media.py    pictures and sound clips
 quiz/matching.py    lenient matching of typed answers
+quiz/demo.py        the public demo: a quiz per visitor
 ```
 
 ## Local setup
@@ -90,6 +94,22 @@ Then open `http://127.0.0.1:8991/quiz/host`, sign in and enable the event.
 | `QUIZ_BACKUP_KEEP` | How many backups to keep (60). |
 | `QUIZ_SECRET_KEY` | Random, 32+ characters; keys the session token hashes. |
 | `QUIZ_HOST_PASSWORD_HASH`, `QUIZ_SCORER_PASSWORD_HASH`, `QUIZ_DISPLAY_CODE_HASH` | scrypt hashes of the role PINs, never the PINs. |
+
+## Running the demo
+
+`python -m quiz.demo` serves the demo page, by default at `http://127.0.0.1:8992/quiz-demo/`. It needs no setup and is separate from a real
+quiz. Every visitor gets a copy of the quiz in `sample/demo` under an address that can't be guessed, deleted half an
+hour after they last use it. The other two teams are played by the demo. Settings, uploads, exports, backups and
+sign-in are switched off.
+
+| Variable | Meaning |
+|----------|---------|
+| `QUIZ_DEMO_QUIZ` | Another folder like `sample/demo`: a `quiz.json` with its pictures, clips and the other teams' answers. |
+| `QUIZ_DEMO_HOME` | Where the page's **More projects** link goes. Left out, there is no link. |
+
+The copies are kept in `seed` and `visits` under `QUIZ_DATA_DIR`, both emptied on every start. `QUIZ_PUBLIC_ORIGIN`, `QUIZ_HOST`,
+`QUIZ_PORT` and `QUIZ_BASE_PATH` work as above. A reverse proxy has to let this site frame the pages
+(`frame-ancestors 'self'`). The sample pictures were drawn for the demo, and its tunes are public-domain melodies.
 
 ## Testing
 

@@ -3,6 +3,7 @@ import { checkList } from './check.js';
 import { Live, api, base, confirmDialog, debounce, el, post, pts, time, toast, wireLogout } from './common.js';
 
 const app = document.getElementById('host-app');
+const DEMO = 'demo' in document.body.dataset;   // the public demo runs the quiz, without its settings and data
 let state = null;
 let checking = null;     // the round whose answers still need checking, as the scoring page gets it
 let revealTimer;
@@ -373,7 +374,8 @@ function render() {
   const reopened = state.rounds.flatMap(r => r.teams.filter(t => t.reopened).map(t => `${teamName(t.team_id)} (${r.title})`));
   app.replaceChildren(...[
     reopened.length ? el('p', { class: 'notice', role: 'alert' }, `Emergency reopening in effect: ${reopened.join(', ')}`) : null,
-    screenPanel(), checkPanel(), eventPanel(), roundsPanel(), progressPanel(), tiebreakPanel(), leaderboardPanel(), dataPanel(), resetPanel(), auditPanel(),
+    screenPanel(), checkPanel(), ...(DEMO ? [] : [eventPanel(), roundsPanel(), progressPanel()]), tiebreakPanel(), leaderboardPanel(),
+    ...(DEMO ? [] : [dataPanel(), resetPanel(), auditPanel()]),
   ].filter(Boolean));
   for (const id of open) { const d = document.getElementById(id); if (d) d.open = true; }
   const again = focused && document.getElementById(focused);

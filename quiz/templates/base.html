@@ -8,14 +8,14 @@
 <meta name="quiz-version" content="{{ v }}">
 {% if csrf %}<meta name="csrf-token" content="{{ csrf }}">{% endif %}
 <title>{% block title %}{{ title }}{% endblock %}</title>
-<link rel="stylesheet" href="{{ base }}/static/css/quiz.css?v={{ v }}">
+<link rel="stylesheet" href="{{ assets }}/static/css/quiz.css?v={{ v }}">
 {% block head %}{% endblock %}
 </head>
-<body class="page-{{ page|default('plain') }}">
+<body class="page-{{ page|default('plain') }}"{% if demo %} data-demo{% endif %}>
 {% block body %}
 <header class="topbar">
   <div class="topbar-inner">
-    <a class="brand" href="{{ base }}">{{ title }}</a>
+    {% if demo %}<span class="brand">{{ title }}</span>{% else %}<a class="brand" href="{{ base }}">{{ title }}</a>{% endif %}
     {% block topbar %}{% endblock %}
   </div>
 </header>

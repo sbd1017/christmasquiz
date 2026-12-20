@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block topbar %}
 <span class="team-name">{{ team.name }}</span>
-<button type="button" class="button small ghost" id="logout" data-role="team">Sign out / switch team</button>
+{% if not demo %}<button type="button" class="button small ghost" id="logout" data-role="team">Sign out / switch team</button>{% endif %}
 {% endblock %}
 {% block main %}
 <div class="statusbar" aria-live="polite">
@@ -11,4 +11,4 @@
 </div>
 <div id="team-app"><p class="muted">Loading…</p></div>
 {% endblock %}
-{% block scripts %}<script type="module" src="{{ base }}/static/js/team.js?v={{ v }}"></script>{% endblock %}
+{% block scripts %}<script type="module" src="{{ assets }}/static/js/team.js?v={{ v }}"></script>{% endblock %}

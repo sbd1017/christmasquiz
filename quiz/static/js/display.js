@@ -212,7 +212,8 @@ const sound = new Audio();
 sound.preload = 'auto';
 let clipStarted = null;
 let preloaded = [];
-let soundOn = !!(navigator.userActivation && navigator.userActivation.hasBeenActive);
+// In the public demo the visitor has already pressed Start on the page around this one, which counts.
+let soundOn = 'demo' in document.body.dataset || !!(navigator.userActivation && navigator.userActivation.hasBeenActive);
 const soundButton = el('button', { type: 'button', class: 'sound-button', hidden: true }, 'Click to turn on sound');
 document.body.append(soundButton);
 

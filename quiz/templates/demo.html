@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<meta name="color-scheme" content="dark">
+<meta name="demo-base" content="{{ base }}">
+<title>Christmas Quiz demo</title>
+<link rel="stylesheet" href="{{ base }}/static/css/demo.css?v={{ v }}">
+</head>
+<body>
+<header class="bar">
+  <h1>Christmas Quiz <span>demo</span></h1>
+  <p id="hint" role="status"></p>
+  <nav>
+    <button type="button" id="again" hidden>Start again</button>
+    <a href="https://github.com/sbd1017/christmasquiz" rel="noopener">GitHub</a>
+    {% if home %}<a href="{{ home }}">More projects</a>{% endif %}
+  </nav>
+</header>
+<main id="intro" class="intro">
+  <h2>You’re the host, and one of the teams</h2>
+  <p>Run a short quiz from the host’s phone. Watch it on the big screen. Answer on your team’s phone.
+    Two made-up teams play against you.</p>
+  <button type="button" id="start" class="start">Start the quiz</button>
+  <p class="note" id="note">Takes about five minutes. Two questions have sound.</p>
+  <noscript><p class="note">The demo needs JavaScript.</p></noscript>
+</main>
+<main id="stage" class="stage" hidden>
+  <div class="tabs" role="tablist" aria-label="Phones">
+    <button type="button" role="tab" id="tab-host" aria-controls="host" aria-selected="true">Host’s phone</button>
+    <button type="button" role="tab" id="tab-team" aria-controls="team" aria-selected="false">Your team’s phone</button>
+  </div>
+  <figure class="device phone" id="host"><figcaption>Host’s phone</figcaption><div class="glass" data-width="390" data-height="800"></div></figure>
+  <figure class="device screen" id="screen"><figcaption>Big screen</figcaption><div class="glass" data-width="1280" data-height="720"></div></figure>
+  <figure class="device phone" id="team"><figcaption>Your team’s phone</figcaption><div class="glass" data-width="390" data-height="800"></div></figure>
+</main>
+<script type="module" src="{{ base }}/static/js/demo.js?v={{ v }}"></script>
+</body>
+</html>

@@ -1,14 +1,16 @@
 {% extends "base.html" %}
 {% block title %}Host – {{ title }}{% endblock %}
 {% block topbar %}
+{% if not demo %}
 <nav class="topnav" aria-label="Host pages">
   <a href="{{ base }}/host" aria-current="page">Host</a>
   <a href="{{ base }}/admin">Teams and content</a>
   <a href="{{ base }}/scorer">Scoring</a>
   <a href="{{ base }}/display" target="_blank" rel="noopener">Display</a>
 </nav>
+{% endif %}
 <span class="pill" id="connection" data-state="connecting">Connecting…</span>
-<button type="button" class="button small ghost" id="logout" data-role="host">Sign out</button>
+{% if not demo %}<button type="button" class="button small ghost" id="logout" data-role="host">Sign out</button>{% endif %}
 {% endblock %}
 {% block main %}
 <div id="host-app"><p class="muted">Loading…</p></div>
@@ -24,4 +26,4 @@
   </form>
 </dialog>
 {% endblock %}
-{% block scripts %}<script type="module" src="{{ base }}/static/js/host.js?v={{ v }}"></script>{% endblock %}
+{% block scripts %}<script type="module" src="{{ assets }}/static/js/host.js?v={{ v }}"></script>{% endblock %}

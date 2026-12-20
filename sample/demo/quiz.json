@@ -1,0 +1,60 @@
+{
+  "format": "christmasquiz/1",
+  "title": "Christmas Quiz",
+  "settings": { "show_question_text": true },
+  "teams": [
+    { "name": "The Mince Spies", "slug": "mince-spies", "pin": "000000", "mascot": "santa" },
+    { "name": "Elf and Safety", "slug": "elf-and-safety", "pin": "000000", "mascot": "elf" },
+    { "name": "Sleigh What?", "slug": "sleigh-what", "pin": "000000", "mascot": "mcclane" }
+  ],
+  "rounds": [
+    {
+      "title": "Christmas Film Posters",
+      "questions": [
+        { "type": "text", "prompt": "Which film is poster 1?", "components": [{ "label": "Film title", "points": 1, "step": 0.5, "answer": "The Polar Express", "accepted": ["Polar Express"] }] },
+        { "type": "text", "prompt": "Which film is poster 2?", "components": [{ "label": "Film title", "points": 1, "step": 0.5, "answer": "Gremlins" }] },
+        { "type": "text", "prompt": "Which film is poster 3?", "components": [{ "label": "Film title", "points": 1, "step": 0.5, "answer": "The Nightmare Before Christmas", "accepted": ["Nightmare Before Christmas"] }] }
+      ]
+    },
+    {
+      "title": "Christmas Songs",
+      "questions": [
+        { "type": "text", "prompt": "Name this tune", "components": [{ "label": "Song title", "points": 1, "answer": "Jingle Bells" }] },
+        { "type": "text", "prompt": "And this one", "components": [{ "label": "Song title", "points": 1, "step": 0.5, "answer": "We Wish You a Merry Christmas" }] }
+      ]
+    },
+    {
+      "title": "Fact or Fiction?",
+      "questions": [
+        { "type": "fact_fiction", "prompt": "Rudolph the Red-Nosed Reindeer was created for a department-store promotion.", "components": [{ "label": "Fact or fiction", "points": 1, "answer": "FACT" }] },
+        { "type": "fact_fiction", "prompt": "The Christmas cracker was invented in the United States.", "components": [{ "label": "Fact or fiction", "points": 1, "answer": "FICTION" }] },
+        { "type": "fact_fiction", "prompt": "Early mince pies contained meat.", "components": [{ "label": "Fact or fiction", "points": 1, "answer": "FACT" }] }
+      ]
+    },
+    {
+      "title": "Tie-breaker",
+      "counts_in_total": false,
+      "questions": [
+        { "type": "tiebreaker", "prompt": "Across all twelve days of The Twelve Days of Christmas, how many gifts are given in total?", "components": [{ "label": "Number of gifts", "points": 0, "answer": "364" }] }
+      ]
+    }
+  ],
+  "files": {
+    "Christmas Film Posters": ["poster-1.webp", "poster-2.webp", "poster-3.webp"],
+    "Christmas Songs": ["tune-1.mp3", "tune-2.mp3"]
+  },
+  "other_teams": {
+    "elf-and-safety": {
+      "Christmas Film Posters": ["Polar Expres", "The Gremlins", "Nightmare on Christmas Eve"],
+      "Christmas Songs": ["Jingle Bells", "We wish you a merry xmas"],
+      "Fact or Fiction?": ["FACT", "FACT", "FACT"],
+      "Tie-breaker": ["312"]
+    },
+    "sleigh-what": {
+      "Christmas Film Posters": ["The Polar Express", "Critters", "The Nightmare Before Christmas"],
+      "Christmas Songs": ["Jingle Bells", "Deck the Halls"],
+      "Fact or Fiction?": ["FICTION", "FICTION", "FACT"],
+      "Tie-breaker": ["78"]
+    }
+  }
+}

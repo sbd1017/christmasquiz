@@ -47,8 +47,16 @@ def asset_version() -> str:
     return digest.hexdigest()[:10]
 
 
-def create_app(settings: Settings = None) -> FastAPI:
+def create_app(settings: Settings = None, demo_assets: str = None) -> FastAPI:
+    """demo_assets is set only by the public demo (quiz/demo.py): where it serves the static files from.
+
+    The demo shows these pages side by side in frames on its own page, so they may be framed by this site.
+    """
     settings = settings or load_settings()
+    demo = demo_assets is not None
+    security_headers = SECURITY_HEADERS if not demo else {
+        **SECURITY_HEADERS, "X-Frame-Options": "SAMEORIGIN",
+        "Content-Security-Policy": CSP.replace("frame-ancestors 'none'", "frame-ancestors 'self'")}
     db.migrate(settings.db_path)
     version = asset_version()
     hub = Hub(version=version)
@@ -71,7 +79,8 @@ def create_app(settings: Settings = None) -> FastAPI:
     app.state.hub = hub
     app.state.limiter = LoginLimiter()
     app.state.templates = Jinja2Templates(directory=HERE / "templates")
-    app.state.templates.env.globals.update(base=settings.base_path, v=version)
+    app.state.templates.env.globals.update(base=settings.base_path, v=version, demo=demo,
+                                             assets=settings.base_path if not demo else demo_assets)
 
     base = settings.base_path
     static_prefix = f"{base}/static/"
@@ -85,7 +94,7 @@ def create_app(settings: Settings = None) -> FastAPI:
         if length and (not length.isdigit() or int(length) > limit):
             return PlainTextResponse("Request too large", status_code=413)
         response = await call_next(request)
-        for name, value in SECURITY_HEADERS.items():
+        for name, value in security_headers.items():
             response.headers.setdefault(name, value)
         if settings.cookie_secure:
             response.headers.setdefault("Strict-Transport-Security", "max-age=31536000")
